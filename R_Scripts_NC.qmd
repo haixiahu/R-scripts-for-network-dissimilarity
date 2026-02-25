@@ -1,0 +1,2420 @@
+---
+title: "Continental-scale stability of commensalistic and mutualistic networks: species turnover drives dissimilarity despite invariant structure"
+format:
+  html:
+    toc: true
+    toc-depth: 4          
+    toc-title: "Table of contents"
+    number-sections: true
+    code-fold: false
+    theme: default
+    fontsize: 0.7em
+    toc-location: left
+    embed-resources: true
+---
+
+# Chapter I
+
+## 1.1 Load all required packages
+
+```{r message = FALSE, warning = FALSE}
+library(bipartite)
+library(igraph)
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(ggsci)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(ggspatial)
+library(sf)
+library(ggpubr)
+library(patchwork)
+library(utils)
+library(car)
+library(rstatix)
+```
+
+## 1.2 Set working directory to demo_folder
+
+```{r}
+# setwd("./data_files")
+```
+
+## 1.3 Import data
+
+```{r}
+# Raw DATA 
+load("raw_data//epiphytic_network_list.RData")
+load("raw_data//pollination_network_list.RData")
+load("raw_data//epiphytic_network_geoclimate.RData")
+load("raw_data//pollination_network_geoclimate.RData")
+```
+
+*** Some network data analysis can be time-consuming; therefore, we also provide pre-computed analysis results that can be used directly for plotting. All these data can be calculated in Chapter II.***  
+
+```{r}
+# Analysis data
+
+## Load structure metrics data
+load("analysis_data\\epiphytic_network_metrics.RData")
+load("analysis_data\\pollination_network_metrics.RData")
+
+## Load role division data 
+load("analysis_data\\epi_role_division.RData")
+load("analysis_data\\tree_role_division.RData")
+load("analysis_data\\pollinator_role_division.RData")
+load("analysis_data\\plant_role_division.RData")
+
+## Load pairwise dissimilarity data 
+load("analysis_data\\pollination_network_betaDiv.RData")
+load("analysis_data\\epiphytic_network_betaDiv.RData")
+load("analysis_data\\pollination_network_betaDiv_divided.RData")
+load("analysis_data\\epiphytic_network_betaDiv_divided.RData")
+
+##Load multi-site dissimilarity data 
+load("analysis_data\\zeta_epiphytic_pollination.RData")
+```
+
+
+# Chapter II
+
+## 2.1 structure metrics analysis
+
+### 2.1.1 epiphytic network 
+
+```{r}
+epiphytic_list_species_metrics <- matrix(nrow = 0, ncol = 8)
+colnames(epiphytic_list_species_metrics) <- c("DATASET", "Type","NO.row", "NO.col", "connectance", "NODF","H2", "modularity")
+names_matrix_list <- names(epiphytic_list_species)
+pb <- txtProgressBar(min = 0, max = 43, style = 3)
+i <- 1
+repeat {
+  net <- as.data.frame(epiphytic_list_species[i])
+  m1 <- names_matrix_list[i]
+  m2 <- dim(net)
+  m3 <- networklevel(net, index = c("connectance", "NODF","H2","modularity"))
+  epiphytic_list_species_metrics  <- rbind(epiphytic_list_species_metrics, c(m1,"Epiphyte-Host", m2[1], m2[2], m3[["connectance"]], m3[["NODF"]], m3[["H2"]],m3[["modularity Q"]]))
+  i <- i + 1
+  if (i > length(names_matrix_list)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+epiphytic_list_species_metrics <- as.data.frame(epiphytic_list_species_metrics)
+
+# 2) pollination network 
+pollination_list_species_metrics <- matrix(nrow = 0, ncol = 8)
+colnames(pollination_list_species_metrics) <- c("DATASET", "Type","NO.row", "NO.col", "connectance", "NODF","H2", "modularity")
+names_pollination_list_weighted <- names(pollination_list_species)
+pb <- txtProgressBar(min = 0, max = 100, style = 3)
+i <- 1
+repeat {
+  net <- pollination_list_species[[i]]
+  m1 <- names_pollination_list_weighted[i]
+  m2 <- dim(net)
+  m3 <- networklevel(net, index = c("connectance", "NODF","H2","modularity"))
+  pollination_list_species_metrics <- rbind(pollination_list_species_metrics, c(m1, "Pollinator-Plant", m2[1], m2[2], m3[["connectance"]], m3[["NODF"]], m3[["H2"]],m3[["modularity Q"]]))
+  i <- i + 1
+  if (i > length(names_pollination_list_weighted)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+pollination_list_species_metrics <- as.data.frame(pollination_list_species_metrics)
+
+#Convert all columns to numeric data except c("DATASET", "Type")
+columns_to_convert <- setdiff(names(epiphytic_list_species_metrics), c("DATASET", "Type"))
+epiphytic_list_species_metrics[columns_to_convert] <- lapply(epiphytic_list_species_metrics[columns_to_convert], function(x) {
+  as.numeric(as.character(x))
+})
+
+columns_to_convert <- setdiff(names(pollination_list_species_metrics), c("DATASET", "Type"))
+pollination_list_species_metrics[columns_to_convert] <- lapply(pollination_list_species_metrics[columns_to_convert], function(x) {
+  as.numeric(as.character(x))
+})
+#save(epiphytic_list_species_metrics,file="epiphytic_network_metrics.RData")
+```
+
+
+### 2.1.2 pollination network 
+```{r}
+pollination_list_species_metrics <- matrix(nrow = 0, ncol = 8)
+colnames(pollination_list_species_metrics) <- c("DATASET", "Type","NO.row", "NO.col", "connectance", "NODF","H2", "modularity")
+names_pollination_list_weighted <- names(pollination_list_species)
+pb <- txtProgressBar(min = 0, max = 100, style = 3)
+i <- 1
+repeat {
+  net <- pollination_list_species[[i]]
+  m1 <- names_pollination_list_weighted[i]
+  m2 <- dim(net)
+  m3 <- networklevel(net, index = c("connectance", "NODF","H2","modularity"))
+  pollination_list_species_metrics <- rbind(pollination_list_species_metrics, c(m1, "Pollinator-Plant", m2[1], m2[2], m3[["connectance"]], m3[["NODF"]], m3[["H2"]],m3[["modularity Q"]]))
+  i <- i + 1
+  if (i > length(names_pollination_list_weighted)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+pollination_list_species_metrics <- as.data.frame(pollination_list_species_metrics)
+
+#Convert all columns to numeric data except c("DATASET", "Type")
+columns_to_convert <- setdiff(names(pollination_list_species_metrics), c("DATASET", "Type"))
+
+pollination_list_species_metrics[columns_to_convert] <- lapply(pollination_list_species_metrics[columns_to_convert], function(x) {
+  as.numeric(as.character(x))
+})
+
+#save(pollination_list_species_metrics,file="pollination_network_metrics.RData")
+```
+
+## 2.2 species role analysis
+
+### 2.2.1 epiphytic network
+
+```{r}
+DATASET <- names(epiphytic_list_species)
+length(DATASET)
+
+# calculate the c value and z value
+tree_role_species <- matrix (nrow = 0, ncol = 5)
+epi_role_species <- matrix (nrow = 0, ncol = 5)
+pb <- txtProgressBar(min = 0, max = length(DATASET), style = 3)
+i <- 1
+repeat{
+  mod <- metaComputeModules(epiphytic_list_species[[i]],method = "Beckett")
+  epi_cz <- czvalues(mod,level = "higher")
+  tree_cz <- czvalues(mod,level = "lower")
+  
+  merged_tree <- data.frame(tree.c = tree_cz$c, tree.z = tree_cz$z)
+  merged_tree <- transform(merged_tree, Species = rownames(merged_tree))
+  merged_tree$DATASET <- DATASET[i]  
+  
+  merged_epi <- data.frame(epi.c = epi_cz$c, epi.z = epi_cz$z)
+  merged_epi <- transform(merged_epi, Species = rownames(merged_epi))
+  merged_epi$DATASET <- DATASET[i] 
+  merged_epi
+  
+  tree_role_species <- rbind(tree_role_species,merged_tree)
+  epi_role_species <- rbind(epi_role_species,merged_epi)
+  i <- i+1
+  if(i>length(DATASET)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+
+length(unique(tree_role_species$DATASET))
+length(unique(epi_role_species$DATASET))
+
+# divide species role based on c and z value
+tree_role_species_division <- tree_role_species %>%
+  mutate(roles = case_when(
+    tree.c <= 0.62 & tree.z <= 2.5 ~ "peripherals",
+    tree.c > 0.62 & tree.z <= 2.5 ~ "connectors",
+    tree.c <= 0.62 & tree.z > 2.5 ~ "module hubs",
+    tree.c > 0.62 & tree.z > 2.5 ~ "network hubs"
+  ))
+
+epi_role_species_division <- epi_role_species %>%
+  mutate(roles = case_when(
+    epi.c <= 0.62 & epi.z <= 2.5 ~ "peripherals",
+    epi.c > 0.62 & epi.z <= 2.5 ~ "connectors",
+    epi.c <= 0.62 & epi.z > 2.5 ~ "module hubs",
+    epi.c > 0.62 & epi.z > 2.5 ~ "network hubs"
+  ))
+
+tree_role_species_division <- tree_role_species_division[!is.na(tree_role_species_division$roles), ]
+epi_role_species_division <- epi_role_species_division[!is.na(epi_role_species_division$roles), ]
+tree_role_species_division
+epi_role_species_division
+
+# deleted "elias_jpc_2019","menini_l_2014_6" and "fernandez_m_2014_mangas" three datasets
+epi_role_species_division <- epi_role_species_division %>%
+  filter(DATASET != 'elias_jpc_2019' &
+           DATASET != 'menini_l_2014_6' &
+           DATASET != 'fernandez_m_2014_mangas')
+tree_role_species_division <- tree_role_species_division %>%
+  filter(DATASET != 'elias_jpc_2019' &
+           DATASET != 'menini_l_2014_6' &
+           DATASET != 'fernandez_m_2014_mangas')
+
+table(epi_role_species_division$roles);table(pollinator_role_species_division$roles)
+#save(epi_role_species_division,file="epi_role_division.RData")
+#save(tree_role_species_division,file="tree_role_division.RData")
+```
+
+### 2.2.2 pollination network 
+
+```{r}
+DATASET <- names(pollination_list_species)
+
+# calculate the c value and z value
+pollinator_role_species <- matrix (nrow = 0, ncol = 5)
+plant_role_species <- matrix (nrow = 0, ncol = 5)
+pb <- txtProgressBar(min = 0, max = length(DATASET), style = 3)
+i <- 1
+repeat{
+  mod <- metaComputeModules(pollination_list_species[[i]],method = "Beckett")
+  pollinator_cz <- czvalues(mod,level = "higher")
+  plant_cz <- czvalues(mod,level = "lower")
+  
+  merged_pollinator <- data.frame(pollinator.c = pollinator_cz$c, pollinator.z = pollinator_cz$z)
+  merged_pollinator <- transform(merged_pollinator, Species = rownames(merged_pollinator))
+  merged_pollinator$DATASET <- DATASET[i]  
+  
+  merged_plant <- data.frame(plant.c = plant_cz$c,plant.z = plant_cz$z)
+  merged_plant <- transform(merged_plant, Species = rownames(merged_plant))
+  merged_plant$DATASET <- DATASET[i] 
+  
+  pollinator_role_species <- rbind(pollinator_role_species,merged_pollinator)
+  plant_role_species <- rbind(plant_role_species,merged_plant)
+  i <- i+1
+  if(i>length(DATASET)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+
+#  divide species role based on c and z value
+pollinator_role_species_division <- pollinator_role_species %>%
+  mutate(roles = case_when(
+    pollinator.c <= 0.62 & pollinator.z <= 2.5 ~ "peripherals",
+    pollinator.c > 0.62 & pollinator.z <= 2.5 ~ "connectors",
+    pollinator.c <= 0.62 & pollinator.z > 2.5 ~ "module hubs",
+    pollinator.c > 0.62 & pollinator.z > 2.5 ~ "network hubs"
+  ))
+
+plant_role_species_division <- plant_role_species %>%
+  mutate(roles = case_when(
+    plant.c <= 0.62 & plant.z <= 2.5 ~ "peripherals",
+    plant.c > 0.62 & plant.z <= 2.5 ~ "connectors",
+    plant.c <= 0.62 & plant.z > 2.5 ~ "module hubs",
+    plant.c > 0.62 & plant.z > 2.5 ~ "network hubs"
+  ))
+
+pollinator_role_species_division <- pollinator_role_species_division[!is.na(pollinator_role_species_division$roles), ]
+plant_role_species_division <- plant_role_species_division[!is.na(plant_role_species_division$roles), ]
+
+table(pollinator_role_species_division$roles);table(plant_role_species_division$roles)
+
+#save(pollinator_role_species_division,file="pollinator_role_division.RData")
+#save(plant_role_species_division,file="plant_role_division.RData") 
+```
+
+## 2.3 pairwise dissimilarity analysis
+
+### 2.3.1 epiphytic network 
+```{r}
+# calculate interaction dissimilarity
+betaDiv_epiphytic_species <- betalinkr_multi(webs2array(epiphytic_list_species),
+                                             index = "bray", # use Bray-Curtis dissimilarity index 
+                                             binary = FALSE, # use abundance info
+                                             partitioning = "commondenom",
+                                             partition.st = FALSE,
+                                             partition.rr = FALSE)
+betaDiv_epiphytic_species
+
+# calculate geographic distance
+
+epiphytic_neotropic_site <- epi_site_climate%>%
+  select(DATASET, Latitude, Longitude)
+epiphytic_location <-  as.data.frame(epiphytic_neotropic_site)
+rownames(epiphytic_location) <- epiphytic_location[, 1] 
+epiphytic_location <- epiphytic_location[, -1]          
+haversine_distance <- function(lat1, lon1, lat2, lon2) {
+  lat1_rad <- lat1 * pi / 180
+  lon1_rad <- lon1 * pi / 180
+  lat2_rad <- lat2 * pi / 180
+  lon2_rad <- lon2 * pi / 180
+  dlat <- lat2_rad - lat1_rad
+  dlon <- lon2_rad - lon1_rad
+  a <- sin(dlat / 2)^2 + cos(lat1_rad) * cos(lat2_rad) * sin(dlon / 2)^2
+  c <- 2 * atan2(sqrt(a), sqrt(1 - a))
+  R <- 6371000
+  distance <- R * c
+  return(distance)
+}
+
+n <- nrow(epiphytic_location)
+distances <- data.frame(from = integer(), to = integer(), distance = numeric())
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- haversine_distance(epiphytic_location$Latitude[i], epiphytic_location$Longitude[i], epiphytic_location$Latitude[j], epiphytic_location$Longitude[j])
+      distances <- rbind(distances, data.frame(from = rownames(epiphytic_location)[i], to = rownames(epiphytic_location)[j], distance = dist))
+    }
+  }
+}
+distances$distance <- distances$distance / 1000 
+
+colnames(distances)[colnames(distances) == "from"] <- "i"
+colnames(distances)[colnames(distances) == "to"] <- "j"
+
+betaDiv_epiphytic_distance_species <- merge(betaDiv_epiphytic_species, distances, by = c("i", "j"))
+
+betaDiv_distance_epiphytic_species <- betaDiv_epiphytic_distance_species %>%
+  mutate(Datapair = paste(i, j, sep = "&"))
+
+head(betaDiv_distance_epiphytic_species)
+dim(betaDiv_distance_epiphytic_species)
+table(betaDiv_distance_epiphytic_species$ST_WN)
+
+betaDiv_distance_epiphytic_species <- betaDiv_distance_epiphytic_species[order(betaDiv_distance_epiphytic_species$distance), ]
+
+
+# calculate climatic difference
+str(epi_site_climate)
+epiphytic_neotropic_climate <- epi_site_climate%>%
+  select(DATASET, bio1, bio4,bio12, bio15)
+epiphytic_climate <-  as.data.frame(epiphytic_neotropic_climate)
+rownames(epiphytic_climate) <- epiphytic_climate[, 1]  
+epiphytic_climate <- epiphytic_climate[, -1]           
+n <- nrow(epiphytic_climate)
+climate_distances_bio1 <- data.frame(from = integer(), to = integer(), distance = numeric())
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(epiphytic_climate$bio1[i]- epiphytic_climate$bio1[j])
+      climate_distances_bio1 <- rbind(climate_distances_bio1, data.frame(from = rownames(epiphytic_climate)[i], to = rownames(epiphytic_climate)[j], distance_bio1 = dist))
+    }
+  }
+}
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "from"] <- "i"
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "to"] <- "j"
+
+betaDiv_epiphytic_bio1_distance_species <- merge(betaDiv_distance_epiphytic_species, climate_distances_bio1, by = c("i", "j"))
+
+climate_distances_bio4 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) {  
+      dist <- abs(epiphytic_climate$bio4[i]- epiphytic_climate$bio4[j])
+      climate_distances_bio4 <- rbind(climate_distances_bio4, data.frame(from = rownames(epiphytic_climate)[i], to = rownames(epiphytic_climate)[j], distance_bio4 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "from"] <- "i"
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "to"] <- "j"
+betaDiv_epiphytic_bio4_distance_species <- merge(betaDiv_epiphytic_bio1_distance_species, climate_distances_bio4, by = c("i", "j"))
+
+climate_distances_bio12 <- data.frame(from = integer(), to = integer(), distance = numeric())
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(epiphytic_climate$bio12[i]- epiphytic_climate$bio12[j])
+      climate_distances_bio12 <- rbind(climate_distances_bio12, data.frame(from = rownames(epiphytic_climate)[i], to = rownames(epiphytic_climate)[j], distance_bio12 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "from"] <- "i"
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "to"] <- "j"
+betaDiv_epiphytic_bio12_distance_species <- merge(betaDiv_epiphytic_bio4_distance_species, climate_distances_bio12, by = c("i", "j"))
+
+climate_distances_bio15 <- data.frame(from = integer(), to = integer(), distance = numeric())
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(epiphytic_climate$bio15[i]- epiphytic_climate$bio15[j])
+      climate_distances_bio15 <- rbind(climate_distances_bio15, data.frame(from = rownames(epiphytic_climate)[i], to = rownames(epiphytic_climate)[j], distance_bio15 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "from"] <- "i"
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "to"] <- "j"
+betaDiv_epiphytic_climate_distance_species <- merge(betaDiv_epiphytic_bio12_distance_species, climate_distances_bio15, by = c("i", "j"))
+
+elements_to_remove <- c("elias_jpc_2019", "menini_l_2014_6", "fernandez_m_2014_mangas")
+betaDiv_epiphytic_climate_distance_species <- betaDiv_epiphytic_climate_distance_species[
+  !(betaDiv_epiphytic_climate_distance_species$i %in% elements_to_remove | 
+      betaDiv_epiphytic_climate_distance_species$j %in% elements_to_remove), 
+]
+
+#save(betaDiv_epiphytic_climate_distance_species,file="epiphytic_network_betaDiv.RData")
+
+# 1) dissimilarity driven by epiphyte turnover under same hosts
+epi_host0_species_list <- lapply(epiphytic_list_species, function(x) {
+  
+  num_cols <- nrow(x)
+  
+  rownames(x) <- paste0("Host", 1:num_cols)
+  return(x)
+})
+
+betaDiv_multi_epiphyte_species <- betalinkr_multi(webs2array(epi_host0_species_list),
+                                                  index = "bray", # use Bray-Curtis dissimilarity index 
+                                                  binary = FALSE, # use abundance info
+                                                  partitioning = "commondenom",
+                                                  partition.st = FALSE,
+                                                  partition.rr = FALSE)
+betaDiv_multi_epiphyte_species
+ratio <- betaDiv_multi_epiphyte_species[, "ST"] / betaDiv_multi_epiphyte_species[, "WN"]
+
+betaDiv_multi_epiphyte_species <- cbind(betaDiv_multi_epiphyte_species, `ST/WN` = ratio)
+colnames(betaDiv_multi_epiphyte_species)[colnames(betaDiv_multi_epiphyte_species) == "ST/WN"] <- "ST_WN"
+
+betaDiv_multi_epiphyte_species
+
+# 2) dissimilarity driven by host turnover under same epiphyte
+host_epi0_species_list <- lapply(epiphytic_list_species, function(x) {
+  num_cols <- ncol(x)
+  colnames(x) <- paste0("Epiphyte", 1:num_cols)
+  return(x)
+})
+
+betaDiv_multi_host_species <- betalinkr_multi(webs2array(host_epi0_species_list ),
+                                              index = "bray", # use Bray-Curtis dissimilarity index 
+                                              binary = FALSE, # use abundance info
+                                              partitioning = "commondenom",
+                                              partition.st = FALSE,
+                                              partition.rr = FALSE)
+betaDiv_multi_host_species
+ratio <- betaDiv_multi_host_species[, "ST"] / betaDiv_multi_host_species[, "WN"]
+
+betaDiv_multi_host_species <- cbind(betaDiv_multi_host_species, `ST/WN` = ratio)
+colnames(betaDiv_multi_host_species)[colnames(betaDiv_multi_host_species) == "ST/WN"] <- "ST_WN"
+
+betaDiv_multi_epiphyte_species;betaDiv_multi_host_species
+
+epiphytic_betaDiv_divided_species <- merge(betaDiv_multi_epiphyte_species, betaDiv_multi_host_species, by = c("i", "j"), suffixes = c("_epiphyte", "_host"))
+
+#combine with the distance
+epiphytic_betaDiv_divided_species <- left_join(
+  epiphytic_betaDiv_divided_species, 
+  betaDiv_distance_epiphytic_species[, c("i", "j", "distance")], 
+  by = c("i", "j")
+)
+
+#save(epiphytic_betaDiv_divided_species,file="epiphytic_network_betaDiv_divided.RData")
+```
+
+### 2.3.2 pollination network 
+
+```{r}
+# calculate pairwise dissimilarity
+betaDiv_pollination_species <- betalinkr_multi(webs2array(pollination_list_species),
+                                               index = "bray", # use Bray-Curtis dissimilarity index 
+                                               binary = FALSE, # use abundance info
+                                               partitioning = "commondenom",
+                                               partition.st = FALSE,
+                                               partition.rr = FALSE)
+betaDiv_pollination_species
+ratio <- betaDiv_pollination_species[, "ST"] / betaDiv_pollination_species[, "WN"]
+
+betaDiv_pollination_species <- cbind(betaDiv_pollination_species, `ST/WN` = ratio)
+colnames(betaDiv_pollination_species)[colnames(betaDiv_pollination_species) == "ST/WN"] <- "ST_WN"
+
+betaDiv_pollination_species
+
+# calculate geograhic distance
+pollination_neotropic_site <- pollination_site_climate %>%
+  select(DATASET, Latitude, Longitude)
+
+pollination_location <-  as.data.frame(pollination_neotropic_site)
+
+rownames(pollination_location) <- pollination_location[, 1]  
+pollination_location <- pollination_location[, -1]           
+
+haversine_distance <- function(lat1, lon1, lat2, lon2) {
+  lat1_rad <- lat1 * pi / 180
+  lon1_rad <- lon1 * pi / 180
+  lat2_rad <- lat2 * pi / 180
+  lon2_rad <- lon2 * pi / 180
+  dlat <- lat2_rad - lat1_rad
+  dlon <- lon2_rad - lon1_rad
+  a <- sin(dlat / 2)^2 + cos(lat1_rad) * cos(lat2_rad) * sin(dlon / 2)^2
+  c <- 2 * atan2(sqrt(a), sqrt(1 - a))
+  R <- 6371000
+  distance <- R * c
+  return(distance)
+}
+
+n <- nrow(pollination_location)
+
+distances <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- haversine_distance(pollination_location$Latitude[i], pollination_location$Longitude[i], pollination_location$Latitude[j], pollination_location$Longitude[j])
+      distances <- rbind(distances, data.frame(from = rownames(pollination_location)[i], to = rownames(pollination_location)[j], distance = dist))
+    }
+  }
+}
+distances$distance <- distances$distance / 1000    
+
+colnames(distances)[colnames(distances) == "from"] <- "i"
+colnames(distances)[colnames(distances) == "to"] <- "j"
+betaDiv_pollination_distance_species <- merge(betaDiv_pollination_species, distances, by = c("i", "j"))
+dim(betaDiv_pollination_distance_species)# 465   8
+
+betaDiv_distance_pollination_species <- betaDiv_pollination_distance_species %>%
+  mutate(Datapair = paste(i, j, sep = "&"))
+
+head(betaDiv_distance_pollination_species)
+dim(betaDiv_distance_pollination_species)
+table(betaDiv_distance_pollination_species$ST_WN)
+
+betaDiv_distance_pollination_species <- betaDiv_distance_pollination_species[order(betaDiv_distance_pollination_species$distance), ]
+
+# calculate climatic difference
+str(pollination_site_climate)
+pollination_neotropic_climate <- pollination_site_climate %>%
+  select(DATASET, bio1, bio4,bio12, bio15)
+pollination_climate <-  as.data.frame(pollination_neotropic_climate)
+rownames(pollination_climate) <- pollination_climate[, 1]  
+pollination_climate <- pollination_climate[, -1]           
+n <- nrow(pollination_climate)
+
+climate_distances_bio1 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) {  
+      dist <- abs(pollination_climate$bio1[i]- pollination_climate$bio1[j])
+      climate_distances_bio1 <- rbind(climate_distances_bio1, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio1 = dist))
+    }
+  }
+}
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "from"] <- "i"
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "to"] <- "j"
+
+betaDiv_pollination_bio1_distance_species <- merge(betaDiv_distance_pollination_species, climate_distances_bio1, by = c("i", "j"))
+
+climate_distances_bio4 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(pollination_climate$bio4[i]- pollination_climate$bio4[j])
+      climate_distances_bio4 <- rbind(climate_distances_bio4, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio4 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "from"] <- "i"
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "to"] <- "j"
+betaDiv_pollination_bio4_distance_species <- merge(betaDiv_pollination_bio1_distance_species, climate_distances_bio4, by = c("i", "j"))
+
+climate_distances_bio12 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) {
+      dist <- abs(pollination_climate$bio12[i]- pollination_climate$bio12[j])
+      climate_distances_bio12 <- rbind(climate_distances_bio12, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio12 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "from"] <- "i"
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "to"] <- "j"
+betaDiv_pollination_bio12_distance_species <- merge(betaDiv_pollination_bio4_distance_species, climate_distances_bio12, by = c("i", "j"))
+
+climate_distances_bio15 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(pollination_climate$bio15[i]- pollination_climate$bio15[j])
+      climate_distances_bio15 <- rbind(climate_distances_bio15, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio15 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "from"] <- "i"
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "to"] <- "j"
+betaDiv_pollination_climate_distance_species <- merge(betaDiv_pollination_bio12_distance_species, climate_distances_bio15, by = c("i", "j"))
+
+str(betaDiv_pollination_climate_distance_species)
+
+#save(betaDiv_pollination_climate_distance_species,file="pollination_network_betaDiv.RData")
+
+
+# dissimilarity driven by pollinator turnover under same plant
+pollinator_plant0_species_list <- lapply(pollination_list_species, function(x) {
+
+  num_cols <- nrow(x)
+  rownames(x) <- paste0("Plant", 1:num_cols)
+  return(x)
+})
+
+betaDiv_multi_pollinator_species <- betalinkr_multi(webs2array(pollinator_plant0_species_list),
+                                                    index = "bray", # use Bray-Curtis dissimilarity index 
+                                                    binary = FALSE, # use abundance info
+                                                    partitioning = "commondenom",
+                                                    partition.st = FALSE,
+                                                    partition.rr = FALSE)
+betaDiv_multi_pollinator_species
+ratio <- betaDiv_multi_pollinator_species[, "ST"] / betaDiv_multi_pollinator_species[, "WN"]
+
+betaDiv_multi_pollinator_species <- cbind(betaDiv_multi_pollinator_species, `ST/WN` = ratio)
+colnames(betaDiv_multi_pollinator_species)[colnames(betaDiv_multi_pollinator_species) == "ST/WN"] <- "ST_WN"
+
+betaDiv_multi_pollinator_species
+
+# dissimilarity driven by plant turnover under same pollinator
+plant_pollinator0_species_list <- lapply(pollination_list_species, function(x) {
+  num_cols <- ncol(x)
+  colnames(x) <- paste0("Pollinator", 1:num_cols)
+  return(x)
+})
+
+betaDiv_multi_plant_species <- betalinkr_multi(webs2array(plant_pollinator0_species_list ),
+                                               index = "bray", # use Bray-Curtis dissimilarity index 
+                                               binary = FALSE, # use abundance info
+                                               partitioning = "commondenom",
+                                               partition.st = FALSE,
+                                               partition.rr = FALSE)
+betaDiv_multi_plant_species
+ratio <- betaDiv_multi_plant_species[, "ST"] / betaDiv_multi_plant_species[, "WN"]
+
+betaDiv_multi_plant_species <- cbind(betaDiv_multi_plant_species, `ST/WN` = ratio)
+colnames(betaDiv_multi_plant_species)[colnames(betaDiv_multi_plant_species) == "ST/WN"] <- "ST_WN"
+betaDiv_multi_pollinator_species;betaDiv_multi_plant_species
+
+pollination_betaDiv_divided_species <- merge(betaDiv_multi_pollinator_species, betaDiv_multi_plant_species, by = c("i", "j"), suffixes = c("_pollinator", "_plant"))
+
+#combine with the distance
+pollination_betaDiv_divided_species <- left_join(
+  pollination_betaDiv_divided_species, 
+  betaDiv_distance_pollination_species[, c("i", "j", "distance")], 
+  by = c("i", "j")
+)
+
+#save(pollination_betaDiv_divided_species,file="pollination_network_betaDiv_divided.RData")
+
+```
+
+
+## 2.4 multi-site dissimilarity analysis
+
+### 2.4.1 write the intdiv_zeta function
+```{r}
+# refers the published paper “A multi- site method to capture turnover in rare to common interactions in bipartite species networks”
+
+intdiv_zeta <- function(subwebs, xy){
+  n.net  <- dim(subwebs)[3]        
+  n.rows <- dim(subwebs)[1]        
+  n.cols <- dim(subwebs)[2]       
+  
+  Mtot <- array(NA, c(n.net, n.rows, n.cols))
+  for(i in 1:n.net)
+    Mtot[i,,] <- subwebs[,,i]
+  
+  Ptot <- array(1,c(n.net, n.rows, n.cols))
+  for(i in 1:n.net){
+    Ptot[i,which(rowSums(Mtot[i,,])==0),] <- 0
+    Ptot[i,,which(colSums(Mtot[i,,])==0)] <- 0
+  }
+  
+  ## zeta 2-12 ##
+  
+  zeta_cc <- list()
+  zeta_rw_tot <- list()
+  zeta_rw <- list()
+  zeta_sp_rw <- list()
+  zeta_sp <- list()
+  zeta_sp_tot <- list()
+  spat.dist <- list()
+  for(i in 2:n.net){
+    print(i)
+    zeta_cc[[i-1]] <- numeric()
+    zeta_rw_tot[[i-1]] <- numeric()
+    zeta_rw[[i-1]] <- numeric()
+    zeta_sp_rw[[i-1]] <- numeric()
+    zeta_sp[[i-1]] <- numeric()
+    zeta_sp_tot[[i-1]] <- numeric()
+    spat.dist[[i-1]] <- numeric()
+    
+    ind <- combn(n.net,i)
+    
+    for(comb in 1:ncol(ind)){
+      
+      M <- Mtot[ind[,comb],,]
+      P <- Ptot[ind[,comb],,]
+      
+      ## zeta_cc = zeta_sp + zeta_sp_rw + zeta_rw ##
+      
+      M_inter <- apply(M,c(2,3),prod)
+      M_union <- (apply(M,c(2,3),sum)>0)*1
+      
+      zeta_cc[[i-1]][comb] <- 1-sum(M_inter)/sum(M_union)
+      
+      ## zeta_rw_tot = zeta_rw + zeta_sp_rw ##
+
+      P_inter <- apply(P,c(2,3),prod)
+      P_union <- (apply(P,c(2,3),sum)>0)*1
+      
+      miss <- (apply((1-M)*P,c(2,3),sum)>0)*1
+      obs <- (apply(M*P,c(2,3),sum)>0)*1
+      
+      zeta_rw_tot[[i-1]][comb] <- sum(miss*obs)/sum(M_union)
+      
+      ## zeta_rw ##
+      
+      zeta_rw[[i-1]][comb] <- sum(P_inter*(1-M_inter)*M_union)/sum(M_union)
+      
+      ## others ##
+
+      zeta_sp_rw[[i-1]][comb] <- zeta_rw_tot[[i-1]][comb] - zeta_rw[[i-1]][comb]
+      
+      zeta_sp[[i-1]][comb] <- zeta_cc[[i-1]][comb] - zeta_rw_tot[[i-1]][comb]
+      
+      zeta_sp_tot[[i-1]][comb] <- zeta_sp_rw[[i-1]][comb] + zeta_sp[[i-1]][comb]
+      
+      spat.dist[[i-1]][comb] <- mean(dist(xy[ind[,comb],]))
+      
+    }
+  }
+  
+  zetaOUTlist <- list(zeta_cc, zeta_rw_tot, zeta_rw, zeta_sp_rw, zeta_sp, zeta_sp_tot, spat.dist)
+  names(zetaOUTlist) <- c("zeta_cc", "zeta_rw_tot", "zeta_rw", "zeta_sp_rw", "zeta_sp", "zeta_sp_tot", "spat.dist")
+  
+  return(zetaOUTlist)
+}
+```
+
+### 2.4.2 epiphytic network
+```{r}
+# choose epiphytic network that including 50~100 species
+net_size <- map_int(epiphytic_list_species, ~ nrow(.x) + ncol(.x))
+
+epiphytic_list_species_filter <- epiphytic_list_species[net_size > 50 & net_size < 100]
+
+length(epiphytic_list_species_filter)  # 12 epiphytic networks
+
+all.rows <- unique(unlist(lapply(epiphytic_list_species_filter, rownames)))
+all.cols <- unique(unlist(lapply(epiphytic_list_species_filter, colnames)))
+net.names <- names(epiphytic_list_species_filter)
+
+length(all.rows)
+length(all.cols)
+length(net.names)
+
+all.rows <- sort(all.rows)
+all.cols <- sort(all.cols)
+
+aligned_list <- lapply(epiphytic_list_species_filter, function(mat) {
+  out <- matrix(0, nrow = length(all.rows), ncol = length(all.cols),
+                dimnames = list(all.rows, all.cols))
+  rn <- rownames(mat)
+  cn <- colnames(mat)
+  out[match(rn, all.rows), match(cn, all.cols)] <- mat
+  return(out)
+})
+
+subwebs <- array(unlist(aligned_list),
+                 dim = c(length(all.rows), length(all.cols), length(aligned_list)),
+                 dimnames = list(all.rows, all.cols,net.names))
+
+# location and climate information of 12 epiphytic network
+dimnames(subwebs)[[3]]  
+sites_to_keep <- dimnames(subwebs)[[3]]
+epiphytic_site_climate12 <- epi_site_climate[epi_site_climate$DATASET %in% sites_to_keep, ]
+unique(epiphytic_site_climate12$DATASET)
+dim(epiphytic_site_climate12)
+xy12 <- epiphytic_site_climate12[c("DATASET", "Longitude", "Latitude")] 
+rownames(xy12) <- xy12$DATASET  
+xy12$DATASET <- NULL  
+dim(xy12)
+
+
+utm_zone <- floor((mean(xy12$Longitude) + 180) / 6) + 1#19
+utm_epsg <- ifelse(mean(xy12$Latitude) > 0, 32600 + utm_zone, 32700 + utm_zone)#32719
+sf_pts <- st_as_sf(xy12, coords = c("Longitude", "Latitude"), crs = 4326) |>
+  st_transform(crs = utm_epsg)   
+xy <- st_coordinates(sf_pts)     
+rownames(xy) <- rownames(xy12) 
+
+#calculate the result of zeta dissimilarity using created function
+zeta_epiphytic <- intdiv_zeta(subwebs, xy)
+
+# change to data.frame
+zeta_epiphytic_cc <- zeta_epiphytic$zeta_cc
+zeta_epiphytic_sp <- zeta_epiphytic$zeta_sp
+zeta_epiphytic_rw <- zeta_epiphytic$zeta_rw
+zeta_epiphytic_sp_rw <- zeta_epiphytic$zeta_sp_rw
+zeta_epiphytic_dist <- zeta_epiphytic$spat.dist
+
+df_zeta_cc <- zeta_epiphytic_cc %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_cc = as.numeric(values))
+
+df_zeta_sp <- zeta_epiphytic_sp %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp = as.numeric(values))
+
+df_zeta_rw <- zeta_epiphytic_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_rw = as.numeric(values))
+
+df_zeta_sp_rw <- zeta_epiphytic_sp_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp_rw = as.numeric(values))
+
+df_zeta_dist <- zeta_epiphytic_dist %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_dist = as.numeric(values))
+
+df_epiphytic <- bind_cols(df_zeta_cc$order,df_zeta_cc$idx,df_zeta_cc$zeta_cc, df_zeta_sp$zeta_sp,df_zeta_rw$zeta_rw,df_zeta_sp_rw$zeta_sp_rw, df_zeta_dist$zeta_dist)
+df_epiphytic <- setNames(df_epiphytic, c("order", "idx", "zeta_cc", "zeta_sp","zeta_rw", "zeta_sp_rw", "zeta_dist"))
+
+df_epiphytic$order <- df_epiphytic$order+1
+df_epiphytic$net_type <- "epiphytic"
+df_epiphytic$zeta_dist <- df_epiphytic$zeta_dist *0.001
+
+df_epiphytic <- df_epiphytic %>%
+  filter(zeta_cc >= 0)
+str(df_epiphytic)
+```
+
+### 2.4.3 pollination network
+```{r}
+# choose pollination network that including 50~100 species
+net_size <- map_int(pollination_list_species, ~ nrow(.x) + ncol(.x))
+
+pollination_list_species_filter <- pollination_list_species[net_size > 50 & net_size < 100]
+
+length(pollination_list_species_filter)  # 12 pollination networks
+
+all.rows <- unique(unlist(lapply(pollination_list_species_filter, rownames)))
+all.cols <- unique(unlist(lapply(pollination_list_species_filter, colnames)))
+net.names <- names(pollination_list_species_filter)
+n.net <- length(net.names)
+length(all.rows)
+length(all.cols)
+length(net.names)
+
+all.rows <- sort(all.rows)
+all.cols <- sort(all.cols)
+
+aligned_list <- lapply(pollination_list_species_filter, function(mat) {
+  out <- matrix(0, nrow = length(all.rows), ncol = length(all.cols),
+                dimnames = list(all.rows, all.cols))
+  rn <- rownames(mat)
+  cn <- colnames(mat)
+  out[match(rn, all.rows), match(cn, all.cols)] <- mat
+  return(out)
+})
+
+subwebs <- array(unlist(aligned_list),
+                 dim = c(length(all.rows), length(all.cols), length(aligned_list)),
+                 dimnames = list(all.rows, all.cols,net.names))
+
+dimnames(subwebs)[[3]]       
+sites_to_keep <- dimnames(subwebs)[[3]]
+
+# location and climate information of 12 pollination network
+pollination_site_climate <- pollination_site_climate[pollination_site_climate$DATASET %in% sites_to_keep, ]
+
+xy12 <- pollination_site_climate %>%
+  rownames_to_column() %>%  
+  select(DATASET, Longitude, Latitude) %>%
+  column_to_rownames("DATASET")
+
+utm_zone <- floor((mean(xy12$Longitude) + 180) / 6) + 1#20
+utm_epsg <- ifelse(mean(xy12$Latitude) > 0, 32600 + utm_zone, 32700 + utm_zone)#32720
+
+sf_pts <- st_as_sf(xy12, coords = c("Longitude", "Latitude"), crs = 4326) |>
+  st_transform(crs = utm_epsg)  
+xy <- st_coordinates(sf_pts)     
+rownames(xy) <- rownames(xy12) 
+
+
+zeta_pollination <- intdiv_zeta(subwebs, xy)
+
+# change to data.frame
+zeta_pollination_cc <- zeta_pollination$zeta_cc
+zeta_pollination_sp <- zeta_pollination$zeta_sp
+zeta_pollination_rw <- zeta_pollination$zeta_rw
+zeta_pollination_sp_rw <- zeta_pollination$zeta_sp_rw
+zeta_pollination_dist <- zeta_pollination$spat.dist
+
+df_zeta_cc <- zeta_pollination_cc %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_cc = as.numeric(values))
+
+df_zeta_sp <- zeta_pollination_sp %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp = as.numeric(values))
+
+df_zeta_rw <- zeta_pollination_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_rw = as.numeric(values))
+
+df_zeta_sp_rw <- zeta_pollination_sp_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp_rw = as.numeric(values))
+
+df_zeta_dist <- zeta_pollination_dist %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_dist = as.numeric(values))
+
+df_pollination <- bind_cols(df_zeta_cc$order,df_zeta_cc$idx,df_zeta_cc$zeta_cc, df_zeta_sp$zeta_sp,df_zeta_rw$zeta_rw,df_zeta_sp_rw$zeta_sp_rw, df_zeta_dist$zeta_dist)
+df_pollination <- setNames(df_pollination, c("order", "idx", "zeta_cc", "zeta_sp", "zeta_rw", "zeta_sp_rw", "zeta_dist"))
+
+df_pollination <- as.data.frame(df_pollination)
+df_pollination$order <- df_pollination$order+1
+table(df_pollination$order)
+df_pollination$zeta_dist <- df_pollination$zeta_dist *0.001
+df_pollination$net_type <- "pollination"
+str(df_pollination)
+
+#combined
+df_epiphytic_pollination <- rbind(df_epiphytic,df_pollination)
+
+zeta_epiphytic_pollination <- as.data.frame(df_epiphytic_pollination)
+
+#save(zeta_epiphytic_pollination,file="zeta_epiphytic_pollination.Rdata")
+
+```
+
+
+# Chapter III
+
+## 3.1 combine eiphytic and pollination network analysis data
+
+```{r}
+# combine eiphytic and pollination network metrics
+eiphytic_pollination_species_metrics <- rbind(epiphytic_list_species_metrics,pollination_list_species_metrics)
+
+eiphytic_pollination_species_metrics %>%  count(Type) #40 eiphytic network;31 pollination network
+
+# combine eiphytic and pollination environmental information 
+epiphytic_pollination_site_climate <- rbind(epi_site_climate,pollination_site_climate)
+
+#combine metrics and environmental information 
+epiphytic_pollination_site_metrics_species <- merge(epiphytic_pollination_site_climate, eiphytic_pollination_species_metrics, 
+                                                    by = "DATASET")
+
+epiphytic_pollination_site_metrics_species <- epiphytic_pollination_site_metrics_species %>%
+  mutate(Type = case_when(
+    Type == "Epiphyte-Host" ~ "Epiphytic network",
+    Type == "Pollinator-Plant" ~ "Pollination network",
+    TRUE ~ Type 
+  ))
+
+# Convert factors to numeric 
+epiphytic_pollination_site_metrics_species$NO.row <- as.numeric(as.character(epiphytic_pollination_site_metrics_species$NO.row))
+epiphytic_pollination_site_metrics_species$NO.col <- as.numeric(as.character(epiphytic_pollination_site_metrics_species$NO.col))
+epiphytic_pollination_site_metrics_species$No.species <- epiphytic_pollination_site_metrics_species$NO.row +
+  epiphytic_pollination_site_metrics_species$NO.col
+
+```
+## 3.2 Figures and Tables in main manuscript
+
+### 3.2.1 FIG 1 Geographic distribution of datasets
+
+```{r}
+world <- ne_countries(scale = "medium", returnclass = "sf")
+
+col <- c( "#167153","#762a83")
+eiphytic_pollination_map_species <- ggplot(data = world) +
+  geom_sf(fill= "antiquewhite") + 
+  annotation_scale(location = "tr", width_hint = 0.2) +
+  annotation_north_arrow(location = "tr", which_north = "true", 
+                         pad_x = unit(0.1, "in"), pad_y = unit(0.3, "in"),
+                         style = north_arrow_fancy_orienteering) +
+  coord_sf(xlim = c(-100, -35), ylim = c(30, -30))+
+  geom_point(data = epiphytic_pollination_site_metrics_species,
+             aes(x = Longitude, y = Latitude, color = Type, size = No.species), alpha = 0.7) +
+  scale_color_manual(values = col) +
+  theme(legend.position = c(0.2,0.3),
+        legend.text = element_text(size = 12),  
+        panel.background = element_rect(fill = "aliceblue"),
+        panel.border = element_rect(color = "black", fill = NA, size = 1.5),
+        panel.grid.major = element_line(color = "gray", linetype = "dashed"),  
+        axis.title = element_text(size = 12))
+
+eiphytic_pollination_map_species
+```
+
+### 3.2.2 FIG 2 the boxplot of structure metrics
+
+```{r}
+col <- c( "#167153","#762a83")
+count_Type_species <- eiphytic_pollination_species_metrics %>%
+  count(Type) 
+mean_type_species <- eiphytic_pollination_species_metrics %>%
+  group_by(Type) %>%
+  summarise(across(everything(), mean))
+mean_type_species
+
+# 1) FIG_2_A 
+ecological_network_boxplot_NODF_species <- ggplot(eiphytic_pollination_species_metrics, aes(x = Type, y = NODF, fill = Type)) +
+  geom_boxplot() +  
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_species, aes(x = Type, y = 0, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c("Epiphyte-Host",  "Pollinator-Plant")),
+                     label = "p.signif" 
+  ) + 
+  scale_fill_manual(values = col) + 
+  labs(x = "", 
+       y = "NODF") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none",  
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank(), 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13),
+    axis.ticks = element_line(color = "black") 
+  )
+ecological_network_boxplot_NODF_species
+
+# 2) FIG_2_B
+ecological_network_boxplot_modularity_species <- ggplot(eiphytic_pollination_species_metrics, aes(x = Type, y = modularity, fill = Type)) +
+  geom_boxplot() + 
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_species, aes(x = Type, y = -0.1, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c("Epiphyte-Host",   "Pollinator-Plant")),
+                     label = "p.signif" 
+  ) +  
+  scale_fill_manual(values = col) + 
+  labs(x = "", 
+       y = "Modularity") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none",  
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(), 
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank()  , 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13), 
+    axis.ticks = element_line(color = "black") 
+  )
+ecological_network_boxplot_modularity_species
+
+# 3) FIG_2_C
+ecological_network_boxplot_H2_species <- ggplot(eiphytic_pollination_species_metrics, aes(x = Type, y = H2, fill = Type)) +
+  geom_boxplot() + 
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_species, aes(x = Type, y = -0.1, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c("Epiphyte-Host",  "Pollinator-Plant")),
+                     label = "p.signif" 
+  ) +  
+  scale_fill_manual(values = col) +  
+  labs(x = "",  
+       y = "H2") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none", 
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank() , 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13),
+    axis.ticks = element_line(color = "black"))
+ecological_network_boxplot_H2_species
+
+# pairwise wilcox test the difference between two types of networks
+network_NODF_species <- eiphytic_pollination_species_metrics %>% 
+  pairwise_wilcox_test(NODF ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+network_H2_species <- eiphytic_pollination_species_metrics %>% 
+  pairwise_wilcox_test(H2 ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+network_modularity_species <- eiphytic_pollination_species_metrics %>% 
+  pairwise_wilcox_test(modularity ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+
+network_NODF_species;network_H2_species;network_modularity_species
+
+# 4) FIG_2_D
+#take the "mendieta_g_2010" as a example of epiphytic network
+
+Epiphyte_eg <- epiphytic_list_species[["mendieta_g_2010"]]
+
+row_sums <- rowSums(Epiphyte_eg)
+row_order <- order(row_sums, decreasing = TRUE)
+Epiphyte_eg <- Epiphyte_eg[row_order, ]
+
+col_sums <- colSums(Epiphyte_eg)
+col_order <- order(col_sums, decreasing = TRUE)
+Epiphyte_eg <- Epiphyte_eg[, col_order]
+
+plotweb(Epiphyte_eg,method = "normal",  low.y = 0.2, high.y = 1.7, 
+        ybig = 1,  low.spacing = NULL, col.interaction = "grey90",   bor.col.interaction = "#ABAAB1", col.high = "#167153", col.low = "#7EBB67")
+
+#structure metrics of the Epiphytic network
+Epiphyte_eg_structure <- epiphytic_list_species_metrics[epiphytic_list_species_metrics$DATASET=="mendieta_g_2010",]
+
+# 5) FIG_2_E
+#take the "M_PL_074_12" as a example of pollination network
+
+Pollination_eg <- pollination_list_species$M_PL_074_12
+str(pollination_list_species)
+row_sums <- rowSums(Pollination_eg)
+row_order <- order(row_sums, decreasing = TRUE)
+Pollination_eg <- Pollination_eg[row_order, ]
+
+col_sums <- colSums(Pollination_eg)
+col_order <- order(col_sums, decreasing = TRUE)
+Pollination_eg <- Pollination_eg[, col_order]
+plotweb(Pollination_eg, method = "normal", high.lablength = 0, low.y = 0.2, high.y = 1.7, 
+        ybig = 1, low.lablength = 0, low.spacing = NULL, col.interaction = "grey90", 
+        bor.col.interaction ="#ABAAB1",    col.high = "#762a83", col.low="#ACA2ED")
+
+#structure metrics of the pollination network
+pollination_eg_structure <- pollination_list_species_metrics[pollination_list_species_metrics$DATASET=="M_PL_074_12",]
+
+```
+
+### 3.2.3 FIG 3 Frequency distribution and changes of species roles
+
+```{r}
+# filtered the lines that species occur in more than one network
+filtered_epi_species_role <- epi_role_species_division %>%
+  group_by(Species) %>%
+  filter(n() >= 2) %>%
+  ungroup()
+
+filtered_tree_species_role <- tree_role_species_division %>%
+  group_by(Species) %>%
+  filter(n() >= 2) %>%
+  ungroup()
+
+filtered_pollinator_species_role <- pollinator_role_species_division %>%
+  group_by(Species) %>%
+  filter(n() >= 2) %>%
+  ungroup()
+
+filtered_plant_species_role <- plant_role_species_division %>%
+  group_by(Species) %>%
+  filter(n() >= 2) %>%
+  ungroup()
+
+# calculate the number of roles for each species
+epi_species_role_counts <- filtered_epi_species_role %>%
+  group_by(Species, roles) %>% summarise(Count = n()) %>% ungroup()
+tree_species_role_counts <- filtered_tree_species_role %>%
+  group_by(Species, roles) %>% summarise(Count = n()) %>% ungroup()
+
+
+pollinator_species_role_counts <- filtered_pollinator_species_role %>%
+  group_by(Species, roles) %>% summarise(Count = n()) %>% ungroup()
+plant_species_role_counts <- filtered_plant_species_role %>%
+  group_by(Species, roles) %>% summarise(Count = n()) %>% ungroup()
+
+epi_Species_counts <- as.data.frame(table(epi_species_role_counts$Species))
+tree_Species_counts <- as.data.frame(table(tree_species_role_counts$Species))
+
+pollinator_Species_counts <- as.data.frame(table(pollinator_species_role_counts$Species))
+plant_Species_counts <- as.data.frame(table(plant_species_role_counts$Species))
+
+# calculate the frequency distribution
+epi_Species_freq_distribution <- as.data.frame(table(epi_Species_counts$Freq))
+tree_Species_freq_distribution <- as.data.frame(table(tree_Species_counts$Freq))
+
+pollinator_Species_freq_distribution <- as.data.frame(table(pollinator_Species_counts$Freq))
+plant_Species_freq_distribution <- as.data.frame(table(plant_Species_counts$Freq))
+
+epi_Species_freq_distribution;tree_Species_freq_distribution
+pollinator_Species_freq_distribution;plant_Species_freq_distribution
+
+
+# Fig 3A
+epi_Species_freq_distribution_plot <- ggplot(epi_Species_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#167153") +    
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") +    
+  labs(x = "Number of Roles",    
+       y = "Number of Epiphyte Species") +    
+  theme_minimal() +    
+  theme(panel.grid = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        legend.position = "none",    
+        axis.text = element_text(size = 18),    
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black"))   
+
+# Fig 3B
+tree_Species_freq_distribution_plot <- ggplot(tree_Species_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#167153") +    
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") +    
+  labs(x = "Number of Roles",    
+       y = "Number of Tree Species") +    
+  theme_minimal() +    
+  theme(panel.grid = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        legend.position = "none",    
+        axis.text = element_text(size = 18),    
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black"))    
+
+# Fig 3C
+pollinator_Species_freq_distribution_plot <- ggplot(pollinator_Species_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#762a83") +    
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") +    
+  labs(x = "Number of Roles",    
+       y = "Number of Pollinator Species") +    
+  theme_minimal() +    
+  theme(panel.grid = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        legend.position = "none",    
+        axis.text = element_text(size = 18),    
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black"))  
+
+# Fig 3D
+plant_Species_freq_distribution_plot <- ggplot(plant_Species_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#762a83") +    
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") +    
+  labs(x = "Number of Roles",    
+       y = "Number of Plant Species") +    
+  theme_minimal() +    
+  theme(panel.grid = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        legend.position = "none",    
+        axis.text = element_text(size = 18),    
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black")) 
+
+#combined
+species_role_freq_distribution <- epi_Species_freq_distribution_plot+tree_Species_freq_distribution_plot+pollinator_Species_freq_distribution_plot + plant_Species_freq_distribution_plot+ plot_layout(ncol = 2) 
+species_role_freq_distribution
+
+# calculate the number of roles for each species
+epi_Species_role_counts <- epi_species_role_counts %>%
+  group_by(Species) %>% summarise(NumRoles = n()) %>% ungroup()
+tree_Species_role_counts <- tree_species_role_counts %>%
+  group_by(Species) %>% summarise(NumRoles = n()) %>% ungroup()
+
+pollinator_Species_role_counts <- pollinator_species_role_counts %>%
+  group_by(Species) %>% summarise(NumRoles = n()) %>% ungroup()
+plant_Species_role_counts <- plant_species_role_counts %>%
+  group_by(Species) %>% summarise(NumRoles = n()) %>% ungroup()
+
+# filter species with more than one role
+epi_Species_with_2_roles <- epi_Species_role_counts %>%
+  filter(NumRoles >= 2) %>% select(Species)
+tree_Species_with_2_roles <- tree_Species_role_counts %>%
+  filter(NumRoles >= 2) %>% select(Species)
+
+pollinator_Species_with_2_roles <- pollinator_Species_role_counts %>%
+  filter(NumRoles >= 2) %>% select(Species)
+plant_Species_with_2_roles <- plant_Species_role_counts %>%
+  filter(NumRoles >= 2) %>% select(Species)
+
+# Fig3E
+epi_species_filtered_with_2_roles <- epi_species_role_counts %>%
+  filter(Species %in% epi_Species_with_2_roles$Species)
+epi_species_filtered_with_2_roles
+# Fig3F
+tree_species_filtered_with_2_roles <- tree_species_role_counts %>%
+  filter(Species %in% tree_Species_with_2_roles$Species)
+tree_species_filtered_with_2_roles
+# Fig3G
+pollinator_species_filtered_with_2_roles <- pollinator_species_role_counts %>%
+  filter(Species %in% pollinator_Species_with_2_roles$Species)
+pollinator_species_filtered_with_2_roles
+# Fig3H
+plant_species_filtered_with_2_roles <- plant_species_role_counts %>%
+  filter(Species %in% plant_Species_with_2_roles$Species)
+plant_species_filtered_with_2_roles
+```
+
+### 3.2.4 FIG 4 Paired-site dissimilarity curves
+
+```{r}
+# 1) FIG 4A 
+epiphytic_betaDiv_WN_ST_curve_species <- ggplot(data = betaDiv_epiphytic_climate_distance_species, aes(x = distance)) +
+  geom_smooth(aes(y = WN),method = "loess", se = FALSE, linetype = "solid", color ="#0074b3", size = 1.5)+
+  geom_smooth(aes(y = ST), method = "loess", se = FALSE, linetype = "solid", color ="#ea9c9d", size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "βWN", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+
+# 2) FIG 4B 
+epiphytic_betaDiv_OS_curve_species <- ggplot(data = betaDiv_epiphytic_climate_distance_species, aes(x = distance)) +
+  geom_smooth(aes(y = OS),method = "loess", se = FALSE, linetype = "solid", color ='#FFB90F', size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "βOS", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+
+# 3) FIG 4C 
+pollination_betaDiv_WN_ST_curve_species <- ggplot(data = betaDiv_pollination_climate_distance_species, aes(x = distance)) +
+  geom_smooth(aes(y = WN),method = "loess", se = FALSE, linetype = "solid", color ="#0074b3", size = 1.5)+
+  geom_smooth(aes(y = ST), method = "loess", se = FALSE, linetype = "solid", color ="#ea9c9d", size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "βWN", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")
+  )+
+  scale_x_continuous(limits = c(0, 8000))
+
+# 4) FIG 4D 
+pollination_betaDiv_OS_curve_species <- ggplot(data = betaDiv_pollination_climate_distance_species, aes(x = distance)) +
+  geom_smooth(aes(y = OS),method = "loess", se = FALSE, linetype = "solid", color ='#FFB90F', size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "βOS", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")
+  )+
+  scale_x_continuous(limits = c(0, 8000)) 
+
+#combined
+betaDiv_combined_curve_species <-epiphytic_betaDiv_WN_ST_curve_species +epiphytic_betaDiv_OS_curve_species  + pollination_betaDiv_WN_ST_curve_species +pollination_betaDiv_OS_curve_species +
+  plot_layout(ncol = 2)
+betaDiv_combined_curve_species
+```
+
+
+### 3.2.5 FIG 5 Division of dissimilarity contribution resulting from species turnover
+
+```{r}
+# 1) FIG 5A epiphytic network
+epiphyte_betaDiv_ST_divided_species <- ggplot(epiphytic_betaDiv_divided_species, aes(x = ST_host, y = ST_epiphyte)) +
+  geom_point(size = 3, color = "#1b7837", alpha = 0.9) +    
+  geom_smooth(method = "lm", se = T, color = "black", linetype = "solid", size = 1) +    
+  geom_abline(slope = 1, intercept = 0, color = "red4", linetype = "dashed", size = 1) +    
+  labs(x = "βST from host",    
+       y = "βST from epiphyte") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        axis.ticks = element_line(color = "black"),
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank())  +
+  scale_x_continuous(limits = c(0.1, 1))+
+  scale_y_continuous(limits = c(0, 1))
+
+# linear fitting
+epiphytic_ST_model <- lm(ST_epiphyte ~ ST_host, data = epiphytic_betaDiv_divided_species)
+summary(epiphytic_ST_model)
+
+# 2) FIG 5B pollination network
+pollination_betaDiv_ST_divided_species <- ggplot(pollination_betaDiv_divided_species, aes(x = ST_plant, y = ST_pollinator)) +
+  geom_point(size = 3, color ="#762a83", alpha = 0.9) +    
+  geom_smooth(method = "lm", se = T, color = "black", linetype = "solid", size = 1) +    
+  geom_abline(slope = 1, intercept = 0, color = "red4", linetype = "dashed", size = 1) +    
+  labs(x = "βST from plant",    
+       y = "βST from pollinator") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        axis.ticks = element_line(color = "black"),
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank())  +
+  scale_x_continuous(limits = c(0.1, 1))+
+  scale_y_continuous(limits = c(0, 1))
+
+# linear fitting
+pollination_ST_model <- lm(ST_pollinator ~ ST_plant, data = pollination_betaDiv_divided_species)
+summary(pollination_ST_model)
+
+#combined
+betaDiv_ST_divided_species_combined <- epiphyte_betaDiv_ST_divided_species+pollination_betaDiv_ST_divided_species
+betaDiv_ST_divided_species_combined
+```
+
+### 3.2.6 FIG 6 The multi-site dissimilarity as the number of compared networks increased
+
+```{r}
+# FIG. 6A
+zeta_sp_curve <- ggplot(zeta_epiphytic_pollination,
+                        aes(x = order, y = zeta_sp, colour = net_type)) +
+  geom_smooth( method = "loess", se = TRUE, linetype = "solid", linewidth = 1.1)  +
+  scale_x_continuous(breaks = c(2:12)) +
+  scale_y_continuous(limits = c(0.975, 1), expand = c(0, 0)) +
+  labs(x = " ",
+       y = "zeta_sp") +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid     = element_blank(),
+    panel.border   = element_rect(fill = NA, colour = "black", linewidth = 0.8),
+    axis.ticks     = element_line(colour = "black", linewidth = 0.8),
+    axis.ticks.length = unit(0.25, "cm"),   
+    axis.text      = element_text(colour = "black", size = 12),
+    legend.position = c(0.2,0.2),
+    legend.key     = element_blank()
+  )+
+  scale_colour_manual(values = c("pollination" = "#762a83", "epiphytic" = "#1b7837"))
+
+#Fig. 6B
+zeta_sprw_curve <- ggplot(zeta_epiphytic_pollination,
+                          aes(x = order, y = zeta_sp_rw, colour = net_type)) +
+  geom_smooth(method = "loess", se = TRUE, span = 0.8, linewidth = 1.1) +
+  scale_x_continuous(breaks = c(2:12)) +
+  scale_y_continuous(limits = c(0, 0.025), expand = c(0, 0)) +
+  labs(x = "Number of networks in the comparison",
+       y = "zeta_sprw",
+       colour = "Metric") +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid     = element_blank(),
+    panel.border   = element_rect(fill = NA, colour = "black", linewidth = 0.8),
+    axis.ticks     = element_line(colour = "black", linewidth = 0.8),
+    axis.ticks.length = unit(0.25, "cm"),  
+    axis.text      = element_text(colour = "black", size = 12),
+    legend.position = "",
+    legend.key     = element_blank()
+  )+
+  scale_colour_manual(values = c("pollination" = "#762a83", "epiphytic" = "#1b7837"))
+
+#combined
+zeta_curve <- zeta_sp_curve + zeta_sprw_curve + plot_layout(ncol = 1) 
+zeta_curve
+```
+
+### 3.2.7 Table 1 multiple linear regressions between climatic variables and network structure
+
+```{r}
+epiphytic_data <- epiphytic_pollination_site_metrics_species[epiphytic_pollination_site_metrics_species$Type == "Epiphytic network", ]
+pollination_data <- epiphytic_pollination_site_metrics_species[epiphytic_pollination_site_metrics_species$Type == "Pollination network", ]
+
+# 1) epiphytic network
+
+epiphytic_model_NODF <- lm(NODF~bio1+bio4+bio12+bio15,epiphytic_data)
+epiphytic_model_Q <- lm(modularity~bio1+bio4+bio12+bio15,epiphytic_data)
+epiphytic_model_H2 <- lm(H2~bio1+bio4+bio12+bio15,epiphytic_data)
+
+vif(epiphytic_model_NODF) #vif < 5
+
+summary(epiphytic_model_NODF)
+summary(epiphytic_model_Q)
+summary(epiphytic_model_H2)
+
+# 2) pollination network
+
+pollination_model_NODF <- lm(NODF~bio1+bio4+bio12+bio15,pollination_data)
+pollination_model_Q <- lm(modularity~bio1+bio4+bio12+bio15,pollination_data)
+pollination_model_H2 <- lm(H2~bio1+bio4+bio12+bio15,pollination_data)
+
+vif(pollination_model_NODF) # vif < 5
+
+summary(pollination_model_NODF)
+summary(pollination_model_Q)
+summary(pollination_model_H2)
+
+```
+
+### 3.2.8 Table 2 The multiple linear regression models assessing the influence of environment differences on network dissimilarity ----
+
+```{r}
+# pick up the line that distance < 2000
+betaDiv_epiphytic_climate_size_distance_OS <- betaDiv_epiphytic_climate_distance_species[ betaDiv_epiphytic_climate_distance_species$distance < 2000, ]
+betaDiv_pollination_climate_size_distance_OS <- betaDiv_pollination_climate_distance_species[ betaDiv_pollination_climate_distance_species$distance < 2000, ]
+
+epiphytic_model <- lm(OS ~ distance+distance_bio1 + distance_bio12 + distance_bio4+distance_bio15, data = betaDiv_epiphytic_climate_size_distance_OS)
+vif(epiphytic_model)
+summary(epiphytic_model)
+
+pollination_model <- lm(OS ~ distance+distance_bio1 + distance_bio12 + distance_bio4+distance_bio15 , data = betaDiv_pollination_climate_size_distance_OS)
+vif(pollination_model)
+summary(pollination_model)
+```
+## 3.3 Figures and Tables in supplementary materials
+
+### 3.3.1 FIG S1 The relationship between network size and structural metrics
+
+```{r}
+epiphytic_list_species_metrics$No.species <- epiphytic_list_species_metrics$NO.row +
+  epiphytic_list_species_metrics$NO.col
+
+pollination_list_species_metrics$No.species <- pollination_list_species_metrics$NO.row +pollination_list_species_metrics$NO.col
+
+# 1) FIG_S1A 
+epiphytic_NODF_size <- 
+  ggplot(epiphytic_list_species_metrics, aes(x = No.species, y = NODF)) +
+  geom_point(color = "#167153") + 
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "NODF") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    axis.line = element_line(colour = "black"),
+    axis.ticks = element_line(colour = "black"),  
+    axis.ticks.length = unit(0.2, "cm")
+  )
+# 2) FIG_S1B
+epiphytic_modularity_size <- ggplot(epiphytic_list_species_metrics, aes(x = No.species, y = modularity)) +
+  geom_point(color = "#167153") +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "Modularity") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    axis.line = element_line(colour = "black"),  
+    axis.ticks = element_line(colour = "black"),
+    axis.ticks.length = unit(0.2, "cm")  
+  )
+# 3) FIG_S1C
+epiphytic_H2_size <- ggplot(epiphytic_list_species_metrics, aes(x = No.species, y = H2)) +
+  geom_point(color = "#167153") +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "H2") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    axis.line = element_line(colour = "black"),  
+    axis.ticks = element_line(colour = "black"),  
+    axis.ticks.length = unit(0.2, "cm") 
+  )
+# 4) FIG_S1D
+pollination_NODF_size <- ggplot(pollination_list_species_metrics, aes(x = No.species, y = NODF)) +
+  geom_point(color = "#762a83") +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "NODF") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(), 
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    axis.line = element_line(colour = "black"),  
+    axis.ticks = element_line(colour = "black"),  
+    axis.ticks.length = unit(0.2, "cm") 
+  )
+# 5) FIG_S1E
+pollination_modularity_size <- ggplot(pollination_list_species_metrics, aes(x = No.species, y = modularity)) +
+  geom_point(color = "#762a83") +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "Modularity") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    axis.line = element_line(colour = "black"),  
+    axis.ticks = element_line(colour = "black"), 
+    axis.ticks.length = unit(0.2, "cm") 
+  )
+# 6) FIG_S1F
+pollination_H2_size <- ggplot(pollination_list_species_metrics, aes(x = No.species, y = H2)) +
+  geom_point(color = "#762a83") +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "solid") +
+  labs(x = "Number of Species", y = "H2") +
+  theme_minimal() +
+  theme(
+    panel.grid.major = element_blank(),    
+    panel.grid.minor = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    axis.line = element_line(colour = "black"),  
+    axis.ticks = element_line(colour = "black"),  
+    axis.ticks.length = unit(0.2, "cm")  
+  )
+
+# combined
+epi_pol_network_size <- epiphytic_NODF_size  +epiphytic_modularity_size  +epiphytic_H2_size +pollination_NODF_size  +pollination_modularity_size  +pollination_H2_size   +
+  plot_layout(ncol = 3) 
+epi_pol_network_size
+
+#calculate the p value of linear fitting
+summary(lm(NODF ~ No.species,data = epiphytic_list_species_metrics))
+summary(lm(modularity ~ No.species, data = epiphytic_list_species_metrics))
+summary(lm(H2 ~ No.species,data = epiphytic_list_species_metrics))
+
+summary(lm(NODF ~ No.species, data = pollination_list_species_metrics))
+summary(lm(modularity ~ No.species, data = pollination_list_species_metrics))
+summary(lm(H2 ~ No.species,data = pollination_list_species_metrics))
+```
+
+### 3.3.2 FIG S2 The frequency distribution of species occurrence per dataset
+
+```{r}
+epi_species_counts <- epi_role_species_division %>%
+  count(Species)
+tree_species_counts <- tree_role_species_division %>%
+  count(Species)
+
+pollinator_species_counts <- pollinator_role_species_division %>%
+  count(Species)
+plant_species_counts <- plant_role_species_division %>%
+  count(Species)
+
+
+epi_species_frequency_distribution <- epi_species_counts %>% count(n)
+tree_species_frequency_distribution <- tree_species_counts %>% count(n)
+
+pollinator_species_frequency_distribution <- pollinator_species_counts %>% count(n)
+plant_species_frequency_distribution <- plant_species_counts %>% count(n)
+
+# 1) Fig. S2A
+epi_species_frequency_distribution_plot <- ggplot(epi_species_frequency_distribution, aes(x = n, y = nn)) +
+  geom_bar(stat = "identity", fill = "#167153", alpha = 0.7) +    
+  labs(x = "Number of DATASETs",    
+       y = "Number of Epiphyte Species") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank(),    
+        axis.ticks = element_line(color = "black")) +  
+  scale_x_continuous(breaks = seq(0, 15, by = 1) )
+# 2) Fig. S2B
+tree_species_frequency_distribution_plot <- ggplot(tree_species_frequency_distribution, aes(x = n, y = nn)) +
+  geom_bar(stat = "identity", fill = "#167153", alpha = 0.7) +    
+  labs(x = "Number of DATASETs",    
+       y = "Number of Tree Species") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank(),    
+        axis.ticks = element_line(color = "black")) +  
+  scale_x_continuous(breaks = seq(0, 10, by = 1)) 
+
+# 3) Fig. S2C
+pollinator_species_frequency_distribution_plot <- ggplot(pollinator_species_frequency_distribution, aes(x = n, y = nn)) +
+  geom_bar(stat = "identity", fill = "#762a83", alpha = 0.7) +    
+  labs(x = "Number of DATASETs",    
+       y = "Number of Pollinator Species") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank(),    
+        axis.ticks = element_line(color = "black"))+    
+  scale_x_continuous(breaks = seq(0, 10, by = 1)) 
+
+# 4) Fig. S2D
+plant_species_frequency_distribution_plot <- ggplot(plant_species_frequency_distribution, aes(x = n, y = nn)) +
+  geom_bar(stat = "identity", fill = "#762a83", alpha = 0.7) +    
+  labs(x = "Number of DATASETs",    
+       y = "Number of Plant Species") +    
+  theme_minimal() +    
+  theme(plot.title = element_text(size = 16, face = "bold"),    
+        axis.title = element_text(size = 14),    
+        axis.text = element_text(size = 12),    
+        panel.grid.major = element_blank(),    
+        panel.grid.minor = element_blank(),    
+        panel.border = element_rect(color = "black", fill = NA, size = 1),    
+        panel.background = element_blank(),    
+        axis.ticks = element_line(color = "black")) +  
+  scale_x_continuous(breaks = seq(0, 10, by = 1)) 
+
+#combined
+frequency_distribution_species <- epi_species_frequency_distribution_plot+tree_species_frequency_distribution_plot+ pollinator_species_frequency_distribution_plot + plant_species_frequency_distribution_plot+ plot_layout(ncol = 2) 
+frequency_distribution_species
+```
+
+### 3.3.3 FIG S3 Roles of species in epiphytic and pollination networks
+
+```{r}
+# Number of hub species
+result_network_hubs_epi <- subset(epi_role_species_division, 
+                                  roles %in% c("network hubs"))
+
+result_module_hubs_epi <- subset(epi_role_species_division, 
+                                 roles %in% c("module hubs"))
+unique(result_network_hubs_epi$Species)
+unique(result_module_hubs_epi$Species)
+
+result_network_hubs_tree <- subset(tree_role_species_division, 
+                                   roles %in% c("network hubs"))
+
+result_module_hubs_tree <- subset(tree_role_species_division, 
+                                  roles %in% c("module hubs"))
+
+color_mapping <- setNames( c( "#262626", "#397FC6","#BF1D2D", "#F1B656"), c("peripherals",  "connectors",   "network hubs", "module hubs"))
+
+#Fig. S3A
+epi_role_species_division_plot <- ggplot(epi_role_species_division, aes(x = epi.c, y = epi.z, color = roles)) +
+  geom_point(size = 2, alpha = 0.6) +  
+  geom_hline(yintercept = 2.5, linetype = "dashed", color = "gray") +   
+  geom_vline(xintercept = 0.62, linetype = "dashed", color = "gray") +   
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +   
+  annotate("text", x = 0.1, y = 6, label = "Module hubs\n(4 species)", color = "black", size = 4, hjust = 0) +   
+  annotate("text", x = 0.9, y = 6, label = "Network hubs\n(36 species)", color = "black", size = 4, hjust = 1) +
+  annotate("text", x = 0.1, y = -1.5, label = "Peripherals\n(1777 species)", color = "black", size = 4, hjust = 0) +
+  annotate("text", x = 0.9, y = -1.5, label = "Connectors\n(856 species)", color = "black", size = 4, hjust = 1) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") +   
+  theme_minimal() +   
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA), 
+    legend.position = "none" 
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) +   
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping)  
+
+#Fig. S3B
+tree_role_species_division_plot <- ggplot(tree_role_species_division, aes(x = tree.c, y = tree.z, color = roles)) +
+  geom_point(size = 2, alpha = 0.6) +  
+  geom_hline(yintercept = 2.5, linetype = "dashed", color = "gray") +   
+  geom_vline(xintercept = 0.62, linetype = "dashed", color = "gray") +   
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +   
+  annotate("text", x = 0.1, y = 6, label = "Module hubs\n(11 species)", color = "black", size = 4, hjust = 0) +   
+  annotate("text", x = 0.9, y = 6, label = "Network hubs\n(28 species)", color = "black", size = 4, hjust = 1) +
+  annotate("text", x = 0.1, y = -1.5, label = "Peripherals\n(1066 species)", color = "black", size = 4, hjust = 0) +
+  annotate("text", x = 0.9, y = -1.5, label = "Connectors\n(863 species)", color = "black", size = 4, hjust = 1) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") +   
+  theme_minimal() +   
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(),   
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA),   
+    legend.position = "none"   
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) +   
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping)
+
+#Fig. S3C
+pollinator_role_species_division_plot <- ggplot(pollinator_role_species_division, aes(x = pollinator.c, y = pollinator.z, color = roles)) +
+  geom_point(size = 2, alpha = 0.6) +  
+  geom_hline(yintercept = 2.5, linetype = "dashed", color = "gray") +   
+  geom_vline(xintercept = 0.62, linetype = "dashed", color = "gray") +   
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +   
+  annotate("text", x = 0.1, y = 6, label = "Module hubs\n(0 species)", color = "black", size = 4, hjust = 0) +   
+  annotate("text", x = 0.9, y = 6, label = "Network hubs\n(0 species)", color = "black", size = 4, hjust = 1) +
+  annotate("text", x = 0.1, y = -1.5, label = "Peripherals\n(238 species)", color = "black", size = 4, hjust = 0) +
+  annotate("text", x = 0.9, y = -1.5, label = "Connectors\n(103 species)", color = "black", size = 4, hjust = 1) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") +   
+  theme_minimal() +   
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(),   
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA),   
+    legend.position = "none"   
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) +   
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping)  
+
+#Fig. S3D
+plant_role_species_division_plot <- ggplot(plant_role_species_division, aes(x = plant.c, y = plant.z, color = roles)) +
+  geom_point(size = 2, alpha = 0.6) +  
+  geom_hline(yintercept = 2.5, linetype = "dashed", color = "gray") +   
+  geom_vline(xintercept = 0.62, linetype = "dashed", color = "gray") +   
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +   
+  annotate("text", x = 0.1, y = 6, label = "Module hubs\n(10 species)", color = "black", size = 4, hjust = 0) +   
+  annotate("text", x = 0.9, y = 6, label = "Network hubs\n(3 species)", color = "black", size = 4, hjust = 1) +
+  annotate("text", x = 0.1, y = -1.5, label = "Peripherals\n(70 species)", color = "black", size = 4, hjust = 0) +
+  annotate("text", x = 0.9, y = -1.5, label = "Connectors\n(250 species)", color = "black", size = 4, hjust = 1) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") +   
+  theme_minimal() +   
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(),   
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA),   
+    legend.position = "none"   
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) +   
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping) 
+
+#combined
+role_division <- epi_role_species_division_plot+tree_role_species_division_plot +  pollinator_role_species_division_plot+plant_role_species_division_plot + plot_layout(ncol = 2)
+role_division
+```
+
+### 3.3.4 FIG S4 Scatter plot of Paired dissimilarity
+
+```{r}
+# 1) FIG_S4A
+epiphytic_betaDiv_WN_pointplot_species <- ggplot(data = betaDiv_epiphytic_climate_distance_species, aes(x = distance, y = WN)) +
+  geom_point(color = "#0074b3",size = 3, alpha = 0.5) +
+  labs(y = "βWN", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0.5, 1, 0.1),limits = c(0.5, 1.05)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+# 2) FIG_S4B
+epiphytic_betaDiv_ST_pointplot_species <- ggplot(data = betaDiv_epiphytic_climate_distance_species, aes(x = distance, y = ST)) +
+  geom_point(color = "#ea9c9d",size = 3, alpha = 0.5) +
+  labs(y = "βST", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0.2, 1, 0.2),limits = c(0.18, 1.1)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+# 3) FIG_S4C 
+epiphytic_betaDiv_OS_pointplot_species <- ggplot(data = betaDiv_epiphytic_climate_distance_species, aes(x = distance, y = OS)) +
+  geom_point(color = '#FFB90F',size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0, 0.6, 0.2),limits = c(0, 0.6)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+# 4) FIG_S4D 
+pollination_betaDiv_WN_pointplot_species <- ggplot(data = betaDiv_pollination_climate_distance_species, aes(x = distance, y = WN)) +
+  geom_point(color = "#0074b3",size = 3, alpha = 0.5) +
+  labs(y = "βWN", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0.5, 1, 0.1),limits = c(0.5, 1.05)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+# 5) FIG_S4E 
+pollination_betaDiv_ST_pointplot_species <- ggplot(data = betaDiv_pollination_climate_distance_species, aes(x = distance, y = ST)) +
+  geom_point(color = "#ea9c9d",size = 3, alpha = 0.5) +
+  labs(y = "βST", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0.2, 1, 0.2),limits = c(0.18, 1.1)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+# 6) FIG_S4F 
+pollination_betaDiv_OS_pointplot_species <- ggplot(data = betaDiv_pollination_climate_distance_species, aes(x = distance, y = OS)) +
+  geom_point(color = '#FFB90F',size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Distance(km)") +
+  scale_x_continuous(breaks = seq(0, 8000, 2000),limits = c(0, 8000)) +
+  scale_y_continuous(breaks = seq(0, 0.6, 0.2),limits = c(0, 0.6)) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")    
+  )
+
+#combined
+betaDiv_pointplot_combined_species <- epiphytic_betaDiv_WN_pointplot_species+ epiphytic_betaDiv_ST_pointplot_species + epiphytic_betaDiv_OS_pointplot_species+ pollination_betaDiv_WN_pointplot_species+
+  pollination_betaDiv_ST_pointplot_species+ pollination_betaDiv_OS_pointplot_species + plot_layout(ncol = 3) 
+betaDiv_pointplot_combined_species
+```
+
+### 3.3.5 FIG S5 Variation in three structural metrics along geographic gradients
+
+```{r}
+col <- c( "#167153","#762a83")
+
+# 1) FIG_S5A
+epi_pol_pointplot_NODF_species_Latitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = NODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) + 
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Latitude",
+       y = "NODF") +  
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14), 
+    axis.text = element_text(size = 12), 
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "", 
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 2) FIG_S5B
+epi_pol_pointplot_modularity_species_Latitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Latitude",
+       y = "Q") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 3) FIG_S5C
+epi_pol_pointplot_H2_species_Latitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Latitude",
+       y = "H2") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.title = element_text(size = 12),    
+    legend.text = element_text(size = 10),    
+    legend.position = c(0.8, 0.8),    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )+
+  scale_y_continuous(
+    breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+    labels = c("0", "0.25", "0.50", "0.75","1.00")
+  ) +
+  coord_cartesian(ylim = c(0, 1))
+# 4) FIG_S5D
+epi_pol_pointplot_NODF_species_Longitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = NODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Longitude",
+       y = "NODF") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 5) FIG_S5E
+epi_pol_pointplot_modularity_species_Longitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Longitude",
+       y = "Q") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 6) FIG_S5F
+epi_pol_pointplot_H2_species_Longitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Longitude",
+       y = "H2") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )+
+  scale_y_continuous(
+    breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+    labels = c("0", "0.25", "0.50", "0.75","1.00")
+  ) +
+  coord_cartesian(ylim = c(0, 1))
+# 7) FIG_S5G
+epi_pol_pointplot_NODF_species_Altitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = NODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Elevation",
+       y = "NODF") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 8) FIG_S5H
+epi_pol_pointplot_modularity_species_Altitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Elevation",
+       y = "Q") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )
+# 9) FIG_S5I
+epi_pol_pointplot_H2_species_Altitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +    
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +    
+  labs(x = "Elevation",
+       y = "H2") +    
+  theme_minimal() +
+  scale_color_manual(values = col) +    
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),    
+    axis.title = element_text(size = 14),    
+    axis.text = element_text(size = 12),    
+    axis.ticks = element_line(color = "black"),   
+    legend.position = "",    
+    panel.grid = element_blank(),    
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),   
+    panel.background = element_blank()    
+  )+
+  scale_y_continuous(
+    breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+    labels = c("0", "0.25", "0.50", "0.75","1.00")
+  ) +
+  coord_cartesian(ylim = c(0, 1))
+
+#combined
+epi_pol_pointplot_species_location <- epi_pol_pointplot_NODF_species_Latitude  +epi_pol_pointplot_modularity_species_Latitude  +epi_pol_pointplot_H2_species_Latitude  +epi_pol_pointplot_NODF_species_Longitude +epi_pol_pointplot_modularity_species_Longitude +epi_pol_pointplot_H2_species_Longitude  +epi_pol_pointplot_NODF_species_Altitude +epi_pol_pointplot_modularity_species_Altitude +epi_pol_pointplot_H2_species_Altitude  +
+  plot_layout(ncol = 3) 
+epi_pol_pointplot_species_location
+```
+
+### 3.3.6 FIG S6 Scatter plot between environment differences and paired network dissimilarity
+
+```{r}
+# 1) Fig S6A
+epiphytic_OS_pointplot_distance <- ggplot(data = betaDiv_epiphytic_climate_size_distance_OS, aes(x = distance, y = OS)) + 
+  geom_point(color = "#1b7837",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "distance") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1)) +
+  scale_y_continuous(
+    breaks = c(0, 0.2, 0.4, 0.6), 
+    labels = c("0", "0.2", "0.4", "0.6")
+  ) +
+  coord_cartesian(ylim = c(0, 0.6))
+epiphytic_OS_pointplot_distance
+
+# 2) Fig S6B
+epiphytic_OS_pointplot_bio1 <- ggplot(data = betaDiv_epiphytic_climate_size_distance_OS, aes(x = distance_bio1, y = OS)) +
+  geom_point(color = "#1b7837",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio1") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1) ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 10), breaks = seq(0, 10, by = 2))
+epiphytic_OS_pointplot_bio1
+
+# 3) Fig S6C
+epiphytic_OS_pointplot_bio4 <- ggplot(data = betaDiv_epiphytic_climate_size_distance_OS, aes(x = distance_bio4, y = OS)) +
+  geom_point(color = "#1b7837",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio4") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1) ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 200), breaks = seq(0, 200, by = 50))
+epiphytic_OS_pointplot_bio4
+
+# 4) Fig S6D
+epiphytic_OS_pointplot_bio12 <- ggplot(data = betaDiv_epiphytic_climate_size_distance_OS, aes(x = distance_bio12, y = OS)) +
+  geom_point(color = "#1b7837",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio12") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1) ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 1500), breaks = seq(0, 1500, by = 500))
+epiphytic_OS_pointplot_bio12
+
+# 5) Fig S6E
+epiphytic_OS_pointplot_bio15 <- ggplot(data = betaDiv_epiphytic_climate_size_distance_OS, aes(x = distance_bio15, y = OS)) +
+  geom_point(color ="#1b7837",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio15") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1) ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 70), breaks = seq(0, 70, by = 20))
+epiphytic_OS_pointplot_bio15
+
+# 6) Fig S6F
+pollination_OS_pointplot_distance <- ggplot(data = betaDiv_pollination_climate_size_distance_OS, aes(x = distance, y = OS)) + 
+  geom_point(color = "#762a83", size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "distance") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1)
+  ) +
+  scale_y_continuous(
+    breaks = c(0, 0.2, 0.4, 0.6), 
+    labels = c("0", "0.2", "0.4", "0.6")
+  ) +
+  coord_cartesian(ylim = c(0, 0.6))
+pollination_OS_pointplot_distance
+
+# 7) Fig S6G
+pollination_OS_pointplot_bio1 <- ggplot(data = betaDiv_pollination_climate_size_distance_OS, aes(x = distance_bio1, y = OS)) +
+  geom_point(color = "#762a83",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio1") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1) ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 10), breaks = seq(0, 10, by = 2))
+pollination_OS_pointplot_bio1
+
+# 8) Fig S6H
+pollination_OS_pointplot_bio4 <- ggplot(data = betaDiv_pollination_climate_size_distance_OS, aes(x = distance_bio4, y = OS)) +
+  geom_point(color = "#762a83",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio4") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1)   
+  ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 200), breaks = seq(0, 200, by = 50))
+pollination_OS_pointplot_bio4
+
+# 9) Fig S6I
+pollination_OS_pointplot_bio12 <- ggplot(data = betaDiv_pollination_climate_size_distance_OS, aes(x = distance_bio12, y = OS)) +
+  geom_point(color = "#762a83",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio12") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1)   
+  ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 1500), breaks = seq(0, 1500, by = 500))
+pollination_OS_pointplot_bio12
+
+# 10) Fig S6J
+pollination_OS_pointplot_bio15 <- ggplot(data = betaDiv_pollination_climate_size_distance_OS, aes(x = distance_bio15, y = OS)) +
+  geom_point(color = "#762a83",size = 3, alpha = 0.5) +
+  labs(y = "βOS", x = "Difference of Bio15") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black", size = 1)   
+  ) +
+  scale_y_continuous(limits = c(0, 0.6), breaks = seq(0, 0.6, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 70), breaks = seq(0, 70, by = 20))
+pollination_OS_pointplot_bio15
+```
+
+### 3.3.7 Table S1 The P value and R2 of linear fitting in FIG_S7
+
+```{r}
+models <- list(
+  "Latitude ~ NODF",
+  "Latitude ~ modularity",
+  "Latitude ~ H2",
+  "Longitude ~ NODF",
+  "Longitude ~ modularity",
+  "Longitude ~ H2",
+  "Altitude ~ NODF",
+  "Altitude ~ modularity",
+  "Altitude ~ H2"
+)
+
+# 1) epiphytic network
+epiphytic_site_metrics_species <- epiphytic_pollination_site_metrics_species[epiphytic_pollination_site_metrics_species$Type=="Epiphytic network",]
+
+epi_results <- lapply(models, function(formula) {
+  model <- lm(as.formula(formula), data = epiphytic_site_metrics_species)
+  model_summary <- summary(model)
+  p_value <- model_summary$coefficients[2, 4]  
+  r_squared <- model_summary$r.squared 
+  return(c(P_Value = p_value, R_Squared = r_squared))
+})
+epi_results
+
+# 2) pollination network
+pollination_site_metrics_species <- epiphytic_pollination_site_metrics_species[epiphytic_pollination_site_metrics_species$Type=="Pollination network",]
+
+pol_results <- lapply(models, function(formula) {
+  model <- lm(as.formula(formula), data = pollination_site_metrics_species)
+  model_summary <- summary(model)
+  p_value <- model_summary$coefficients[2, 4]  
+  r_squared <- model_summary$r.squared
+  return(c(P_Value = p_value, R_Squared = r_squared))
+})
+pol_results
+```
+
+### 3.3.8 Table S2  The stepwise regression of drivers of network structure
+
+```{r}
+# 1) epiphytic network
+epiphytic_model_NODF <- lm(NODF~Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,epiphytic_data)
+epiphytic_model_Q <- lm(modularity~Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,epiphytic_data)
+epiphytic_model_H2 <- lm(H2~Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,epiphytic_data)
+
+epiphytic_step_model_NODF <- step(epiphytic_model_NODF, direction = "both")
+epiphytic_step_model_Q <- step(epiphytic_model_Q, direction = "both")
+epiphytic_step_model_H2 <- step(epiphytic_model_H2, direction = "both")
+
+summary(epiphytic_step_model_NODF)
+summary(epiphytic_step_model_Q)
+summary(epiphytic_step_model_H2)
+AIC(epiphytic_step_model_NODF);AIC(epiphytic_step_model_Q);AIC(epiphytic_step_model_H2)
+
+# 2) pollination network
+
+pollination_model_NODF <- lm(NODF~ Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,pollination_data)
+pollination_model_Q <- lm(modularity~Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,pollination_data)
+pollination_model_H2 <- lm(H2~Latitude+Longitude+ Altitude+bio1+bio4+bio12+bio15+No.species+connectance,pollination_data)
+
+pollination_step_model_NODF <- step(pollination_model_NODF, direction = "both")
+pollination_step_model_Q <- step(pollination_model_Q, direction = "both")
+pollination_step_model_H2 <- step(pollination_model_H2, direction = "both")
+
+summary(pollination_step_model_NODF)
+summary(pollination_step_model_Q)
+summary(pollination_step_model_H2)
+AIC(pollination_step_model_NODF);AIC(pollination_step_model_Q);AIC(pollination_step_model_H2)
+
+```
+
