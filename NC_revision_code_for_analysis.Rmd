@@ -11,19 +11,19 @@ knitr::opts_chunk$set(echo = TRUE)
 
 # load raw data
 ```{r}
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_list.RData")
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_location_climate.RData")
-Sampling_Duration <- read.csv("F:\\9-postdoc\\NC\\world_network_collection\\Sampling_Duration.csv")
-Hummingbird_names_and_traits <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\00_Hummingbird_names_and_traits.csv")
+load("hummingbird_network_list.RData")
+load("hummingbird_location_climate.RData")
+Sampling_Duration <- read.csv("Sampling_Duration.csv")
+Hummingbird_names_and_traits <- read.csv("00_Hummingbird_names_and_traits.csv")
 
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered_genus.RData")
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered.RData")
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_metrics.RData")
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_data_filter.RData")
+load("hummingbird_network_filtered_genus.RData")
+load("hummingbird_network_filtered.RData")
+load("hummingbird_network_metrics.RData")
+load("hummingbird_network_data_filter.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/betaDiv_distance_genus.Rdata")
-load("F:/9-postdoc/NC/world_network_collection/species_completeness.RData")
-load("F:/9-postdoc/NC/world_network_collection/sampling_completeness.RData")
+load("betaDiv_distance_genus.Rdata")
+load("species_completeness.RData")
+load("sampling_completeness.RData")
 ```
 
 # load package
