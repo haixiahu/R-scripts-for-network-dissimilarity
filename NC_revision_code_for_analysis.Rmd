@@ -1,0 +1,1500 @@
+---
+title: "NC_revision_code_source_data"
+author: "Hai-Xia Hu"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# load raw data
+```{r}
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_list.RData")
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_location_climate.RData")
+Sampling_Duration <- read.csv("F:\\9-postdoc\\NC\\world_network_collection\\Sampling_Duration.csv")
+Hummingbird_names_and_traits <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\00_Hummingbird_names_and_traits.csv")
+
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered_genus.RData")
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered.RData")
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_metrics.RData")
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_data_filter.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/betaDiv_distance_genus.Rdata")
+load("F:/9-postdoc/NC/world_network_collection/species_completeness.RData")
+load("F:/9-postdoc/NC/world_network_collection/sampling_completeness.RData")
+```
+
+# load package
+```{r}
+library(bipartite)
+library(igraph)
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(vegan)
+library(openxlsx)
+library(reshape2)
+library(tidyr)
+library(stringr)
+library(betapart)
+library(sf)
+library(purrr)
+library(tibble)
+```
+# calculate_structure_mertics
+
+```{r}
+hummingbird_network_metrics <- matrix(nrow = 0, ncol = 7)
+colnames(hummingbird_network_metrics) <- c("DATASET", "Type","NO.row", "NO.col", "connectance", "wNODF","H2")
+names_matrix_list <- names(hummingbird_network_list)
+pb <- txtProgressBar(min = 0, max = 93, style = 3)
+i <- 1
+repeat {
+  net <- as.data.frame(hummingbird_network_list[i])
+  m1 <- names_matrix_list[i]
+  m2 <- dim(net)
+  m3 <- networklevel(net, index = c("connectance", "NODF","H2"))
+  hummingbird_network_metrics  <- rbind(hummingbird_network_metrics, c(m1,"Hummingbird-Plant", m2[1], m2[2], m3[["connectance"]], m3[["NODF"]], m3[["H2"]]))
+  i <- i + 1
+  if (i > length(names_matrix_list)) {
+    break
+  }
+  setTxtProgressBar(pb, i)
+}
+
+hummingbird_modularity_weighted <- list()
+
+for (i in 1:length(hummingbird_network_list)) {
+  network_name <- names(hummingbird_network_list)[i]
+  
+  net <- hummingbird_network_list[[i]]
+  
+  cat("calculating:", network_name, " (", i, "/", length(hummingbird_network_list), ")\n", sep = "")
+  
+  tryCatch({
+    mod_result <- computeModules(net)
+    
+    modularity_val <- mod_result@likelihood
+    
+    n_modules <- length(unique(mod_result@modules))
+    
+    hummingbird_modularity_weighted[[network_name]] <- list(
+      modularity = modularity_val,
+      n_modules = n_modules,
+      network_size = nrow(net) + ncol(net),
+      success = TRUE
+    )
+    
+    cat("Q:", round(modularity_val, 4), ", models:", n_modules, "\n")
+        
+  }, error = function(e) {
+    cat("  error:", e$message, "\n")
+    hummingbird_modularity_weighted [[network_name]] <- list(
+      modularity = NA,
+      n_modules = NA,
+      network_size = nrow(net) + ncol(net),
+      success = FALSE,
+      error = e$message
+    )
+  })
+}
+
+hummingbird_modularity_weighted <-  data.frame(
+  DATASET = names(hummingbird_modularity_weighted),
+  modularity = sapply(hummingbird_modularity_weighted, function(x) x$modularity),
+  n_modules = sapply(hummingbird_modularity_weighted, function(x) x$n_modules),
+  network_size = sapply(hummingbird_modularity_weighted, function(x) x$network_size)
+)
+
+hummingbird_network_metrics_merged <- merge(
+  hummingbird_network_metrics, 
+  hummingbird_modularity_weighted, 
+  by = "DATASET",  
+  all = TRUE       
+)
+
+hummingbird_network_metrics_merged <- hummingbird_network_metrics_merged %>%
+  mutate(across(-c(DATASET, Type), ~ as.numeric(as.character(.))))
+
+str(hummingbird_network_metrics_merged)
+
+# save(hummingbird_network_metrics_merged,file="F:/9-postdoc/NC/world_network_collection/hummingbird_network_metrics.RData")
+```
+
+
+# calculate_species_completeness-Chao2 (Chacoff et al., 2012)
+
+```{r}
+calc_detailed_metrics <- function(net) {
+  net_inc <- ifelse(net > 0, 1, 0)
+  species_freq <- colSums(net_inc)
+  
+  n_samples <- nrow(net)          
+  n_species <- ncol(net)          
+  n_interactions <- sum(net > 0)  
+  n_links <- sum(net)             
+  
+  L <- sum(species_freq == 1)
+  M <- sum(species_freq == 2)
+  SO <- n_species
+  T_total <- sum(net_inc)
+  
+  if (M > 0) {
+    SE <- SO + (L^2) / (2 * M)
+  } else if (L > 0) {
+    SE <- SO + (L * (L - 1)) / 2
+  } else {
+    SE <- SO
+  }
+
+  q0 <- ifelse(T_total > 0, L / T_total, 0)
+  completeness <- ifelse(SE > 0, min(SO / SE, 1), NA)
+  
+  return(list(
+    n_samples = n_samples,
+    n_species = n_species,
+    n_interactions = n_interactions,
+    n_links = n_links,
+    SO = SO,
+    SE = SE,
+    L = L,
+    M = M,
+    T = T_total,
+    q0 = q0,
+    completeness = completeness
+  ))
+}
+
+completeness_plant <- data.frame()
+
+for (i in seq_along(hummingbird_network_list)) {
+  net_name <- names(hummingbird_network_list)[i]
+  net <- hummingbird_network_list[[i]]
+  
+  tryCatch({
+    metrics <- calc_detailed_metrics(net)
+    
+    completeness_plant <- rbind(completeness_plant, data.frame(
+      DATASET = net_name,
+      SO_plant = metrics$SO,
+      SE_plant = round(metrics$SE, 2),
+      L_plant = metrics$L,
+      M_plant = metrics$M,
+      T_plant = metrics$T,
+      q0_plant = round(metrics$q0, 4),
+      completeness_plant = round(metrics$completeness, 4)
+    ))
+    
+    cat("finished:", net_name, "\n")
+
+  }, error = function(e) {
+    cat("dealing", net_name, "error:", e$message, "\n")
+  })
+}
+
+head(completeness_plant)
+summary(completeness_plant$completeness_plant)
+
+completeness_hummingbird <- data.frame()
+
+for (i in seq_along(hummingbird_network_list)) {
+  net_name <- names(hummingbird_network_list)[i]
+  net <- t(hummingbird_network_list[[i]])
+  
+  tryCatch({
+    metrics <- calc_detailed_metrics(net)
+    
+    completeness_hummingbird <- rbind(completeness_hummingbird, data.frame(
+      DATASET = net_name,
+      SO_hummingbird = metrics$SO,
+      SE_hummingbird = round(metrics$SE, 2),
+      L_hummingbird = metrics$L,
+      M_hummingbird = metrics$M,
+      T_hummingbird = metrics$T,
+      q0_hummingbird = round(metrics$q0, 4),
+      completeness_hummingbird = round(metrics$completeness, 4)
+    ))
+    
+    cat("已完成:", net_name, "\n")
+
+  }, error = function(e) {
+    cat("处理", net_name, "时出错:", e$message, "\n")
+  })
+}
+
+head(completeness_hummingbird)
+summary(completeness_hummingbird$completeness_hummingbird)
+
+#save(completeness_hummingbird,completeness_plant,completeness_epiphyte,completeness_host, file="F:/9-postdoc/NC/world_network_collection/species_completeness.RData")
+
+```
+
+# calculate_interaction_completeness-(chao2 扩展)
+
+```{r}
+
+calc_interaction_completeness <- function(net) {
+  net_inc <- ifelse(net > 0, 1, 0)
+
+  observed_links <- sum(net_inc)
+
+  species_freq <- colSums(net_inc)  
+  L_plants <- sum(species_freq == 1)
+  M_plants <- sum(species_freq == 2)
+  SO_plants <- ncol(net)
+  
+  if (M_plants > 0) {
+    SE_plants <- SO_plants + (L_plants^2) / (2 * M_plants)
+  } else if (L_plants > 0) {
+    SE_plants <- SO_plants + (L_plants * (L_plants - 1)) / 2
+  } else {
+    SE_plants <- SO_plants
+  }
+
+  animal_freq <- rowSums(net_inc)   
+  L_animals <- sum(animal_freq == 1)
+  M_animals <- sum(animal_freq == 2)
+  SO_animals <- nrow(net)
+  
+  if (M_animals > 0) {
+    SE_animals <- SO_animals + (L_animals^2) / (2 * M_animals)
+  } else if (L_animals > 0) {
+    SE_animals <- SO_animals + (L_animals * (L_animals - 1)) / 2
+  } else {
+    SE_animals <- SO_animals
+  }
+  
+  estimated_links_simple <- SE_plants * SE_animals
+
+  observed_density <- observed_links / (SO_plants * SO_animals)
+
+  estimated_links_density_corrected <- observed_density * (SE_plants * SE_animals)
+
+  interaction_completeness_simple <- observed_links / estimated_links_simple
+  interaction_completeness_density <- observed_links / estimated_links_density_corrected
+  
+  unique_links <- sum(net_inc == 1 & net_inc > 0)  # 实际是矩阵中值为1的单元
+  L_total <- L_plants + L_animals
+  M_total <- M_plants + M_animals
+  
+  if (M_total > 0) {
+    unobserved_links <- (L_total^2) / (2 * M_total)
+  } else if (L_total > 0) {
+    unobserved_links <- (L_total * (L_total - 1)) / 2
+  } else {
+    unobserved_links <- 0
+  }
+  
+  estimated_links_chao <- observed_links + unobserved_links
+  interaction_completeness_chao <- observed_links / estimated_links_chao
+  
+  return(list(
+    observed_plants = SO_plants,
+    estimated_plants = SE_plants,
+    observed_animals = SO_animals,
+    estimated_animals = SE_animals,
+    observed_links = observed_links,
+    estimated_links_simple = estimated_links_simple,
+    estimated_links_density = estimated_links_density_corrected,
+    estimated_links_chao = estimated_links_chao,
+    completeness_simple = interaction_completeness_simple,
+    completeness_density = interaction_completeness_density,
+    completeness_chao = interaction_completeness_chao,
+    observed_density = observed_density
+  ))
+}
+
+interaction_completeness_hummingbird <- data.frame()
+
+for (i in seq_along(hummingbird_network_list)) {
+  net_name <- names(hummingbird_network_list)[i]
+  net <- hummingbird_network_list[[i]]
+  
+  if (ncol(net) == 0 || nrow(net) == 0 || sum(net) == 0) {
+    cat("skip:", net_name, "\n")
+    next
+  }
+  
+  if (any(is.na(net))) {
+    cat("warrning：网络", net_name, "including NA, dealing...\n")
+    net[is.na(net)] <- 0
+  }
+  
+  tryCatch({
+    metrics1 <- calc_interaction_completeness(net)
+    interaction_completeness_hummingbird <- rbind(interaction_completeness_hummingbird, data.frame(
+      DATASET = net_name,
+      observed_links = metrics1$observed_links,
+      estimated_links_simple = round(metrics1$estimated_links_simple, 2),
+      estimated_links_density = round(metrics1$estimated_links_density, 2),
+      estimated_links_chao = round(metrics1$estimated_links_chao, 2),
+      interaction_completeness_simple = round(metrics1$completeness_simple, 4),
+      interaction_completeness_density = round(metrics1$completeness_density, 4),
+      interaction_completeness_chao = round(metrics1$completeness_chao, 4)
+    ))
+    
+    cat("finished:", net_name, "\n")
+    
+  }, error = function(e) {
+    cat("dealing", net_name, "error:", e$message, "\n")
+  })
+}
+
+head(interaction_completeness_hummingbird)
+
+summary(interaction_completeness_hummingbird$interaction_completeness_chao)
+
+
+#save(interaction_completeness_hummingbird,interaction_completeness_epiphyte,file = "F:/9-postdoc/NC/world_network_collection/interaction_completeness.RData")
+```
+
+# select network based on sampling completeness
+
+## combine sampling completeness and structure metrics data
+
+```{r}
+#species_level
+names(completeness_hummingbird)
+names(completeness_plant)
+#interaction_level
+names(interaction_completeness_hummingbird)
+#structure_metrics
+names(hummingbird_network_metrics_merged)
+
+# combine data
+hummingbird_completeness_species <- merge(completeness_hummingbird,
+                     completeness_plant, 
+                     by = "DATASET", 
+                     all = TRUE)
+
+hummingbird_network_completeness <- merge(hummingbird_completeness_species, 
+                     interaction_completeness_hummingbird, 
+                     by = "DATASET", 
+                     all = TRUE)
+
+str(hummingbird_network_completeness)
+
+hummingbird_sampling_effect <- inner_join(hummingbird_network_completeness,                           hummingbird_network_metrics_merged, 
+                          by = "DATASET")
+
+names(hummingbird_sampling_effect)
+dim(hummingbird_sampling_effect)
+
+#save(hummingbird_sampling_effect,epiphytic_sampling_effect,file = "F:/9-postdoc/NC/world_network_collection/sampling_completeness.RData")
+
+```
+
+## finally selected network information
+
+```{r}
+names(hummingbird_sampling_effect)
+# select based on sampling completeness
+filtered_hummingbird_network <- subset(hummingbird_sampling_effect,                       completeness_hummingbird > 0.6 & completeness_plant > 0.6 & interaction_completeness_chao > 0.6 & network_size > 15)
+
+str(filtered_hummingbird_network)#51
+
+
+# Plant–hummingbird networks
+hummingbird_network_data_filter <- inner_join(
+  hummingbird_location_climate,
+  filtered_hummingbird_network,
+  by = "DATASET"
+)
+
+
+hummingbird_network_data_filter <- hummingbird_network_data_filter %>%
+  filter(Latitude > -30 & Latitude < 30 & 
+         Longitude > -100 & Longitude < -35)
+#删除岛屿点
+hummingbird_network_data_filter <- hummingbird_network_data_filter %>%
+  filter(!(Latitude > 10 & Latitude < 20 & 
+           Longitude > -70 & Longitude < -60))
+
+dim(hummingbird_network_data_filter)#47
+
+#save(hummingbird_network_data_filter,file = "F:/9-postdoc/NC/world_network_collection/hummingbird_network_data_filter.RData")
+
+```
+
+## finally selected network matrix
+
+```{r}
+#filtered network data
+hummingbird_network_filtered <- hummingbird_network_list[names(hummingbird_network_list) %in% hummingbird_network_data_filter$DATASET]
+
+names(hummingbird_network_filtered)#47
+
+#save in excel
+
+hummingbird_matrix_list <- createWorkbook()
+
+for (name in names(hummingbird_network_filtered)) {
+  addWorksheet(hummingbird_matrix_list, sheetName = name)
+  writeData(hummingbird_matrix_list, sheet = name, x = hummingbird_network_filtered[[name]], rowNames = TRUE)
+}
+
+#saveWorkbook(hummingbird_matrix_list, "hummingbird_matrix_list.xlsx", overwrite = TRUE)
+
+file_path <- "F:\\9-postdoc\\NC\\Nature communications_resubmission\\hummingbird_matrix_list.xlsx" 
+
+sheet_names <- getSheetNames(file_path)
+
+hummingbird_network_filtered <- lapply(sheet_names, function(sheet) {
+  df <- read.xlsx(file_path, sheet = sheet, rowNames = TRUE)
+
+  as.matrix(df)
+})
+
+names(hummingbird_network_filtered) <- sheet_names
+
+length(names(hummingbird_network_filtered))#47
+
+#save(hummingbird_network_filtered,file = "F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered.RData")
+
+```
+
+# network sturcture at species level
+
+## species name list
+
+```{r}
+# filtered network data
+
+plant_names <- lapply(hummingbird_network_filtered, function(mat) {
+  if (!is.matrix(mat) && !is.data.frame(mat)) {
+    return(NULL)
+  }
+  row_names <- rownames(mat)
+  if (is.null(row_names)) {
+    row_names <- paste0("Plant_", 1:nrow(mat))
+  }
+  return(row_names)
+})
+
+bird_names <- lapply(hummingbird_network_filtered, function(mat) {
+
+  if (!is.matrix(mat) && !is.data.frame(mat)) {
+    return(NULL)
+  }
+
+  col_names <- colnames(mat)
+
+  if (is.null(col_names)) {
+    col_names <- paste0("Bird_", 1:ncol(mat))
+  }
+  
+  return(col_names)
+})
+
+
+species_list_hummingbird <- data.frame()
+
+for (network_name in names(plant_names)) {
+  plants <- plant_names[[network_name]]
+  temp_df <- data.frame(
+    Network = network_name,
+    Species = plants,
+    Type = "Plant",
+    stringsAsFactors = FALSE
+  )
+  species_list_hummingbird <- rbind(species_list_hummingbird, temp_df)
+}
+
+for (network_name in names(bird_names)) {
+  birds <- bird_names[[network_name]]
+  temp_df <- data.frame(
+    Network = network_name,
+    Species = birds,
+    Type = "Bird",
+    stringsAsFactors = FALSE
+  )
+  species_list_hummingbird <- rbind(species_list_hummingbird, temp_df)
+}
+
+head(species_list_hummingbird)
+dim(species_list_hummingbird)
+
+plant_species_complete <- species_list_hummingbird %>%
+  filter(Type == "Plant") %>%
+  group_by(Species) %>%
+  summarise(
+    n_networks = n_distinct(Network)
+  ) %>%
+  arrange(desc(n_networks), Species)
+
+head(plant_species_complete, 20)
+
+bird_species_complete <- species_list_hummingbird %>%
+  filter(Type == "Bird") %>%
+  group_by(Species) %>%
+  summarise(
+    n_networks = n_distinct(Network)
+  ) %>%
+  arrange(desc(n_networks), Species)
+
+head(bird_species_complete, 20)
+
+
+```
+
+## species trait
+
+```{r}
+#filtered network
+
+#species list
+species_list_hummingbird <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\species_list_hummingbird.csv")
+str(species_list_hummingbird)
+
+Hummingbird_names_and_traits <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\00_Hummingbird_names_and_traits.csv")
+str(Hummingbird_names_and_traits)
+
+Plant_names_and_traits <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\0_Plant_names_and_traits.csv")
+str(Plant_names_and_traits)
+
+species_hummingbird <- species_list_hummingbird[species_list_hummingbird$Type=="Bird",]
+
+species_hummingbird$Species <- str_replace_all(species_hummingbird$Species, "\\.", " ")
+
+species_plant <- species_list_hummingbird[species_list_hummingbird$Type=="Plant",]
+
+#species trait
+Plant_traits <- Plant_names_and_traits[Plant_names_and_traits[[2]] %in% species_plant$Species, ]
+
+Hummingbird_traits <- Hummingbird_names_and_traits[Hummingbird_names_and_traits[[2]] %in% species_hummingbird$Species, ]
+
+#mean trait in network
+
+hummingbird_network_filtered <- lapply(
+  hummingbird_network_filtered,
+  function(mat) {
+    colnames(mat) <- gsub("\\.", " ", colnames(mat))
+    mat
+  }
+)
+
+hummingbird_network_filtered[[1]]
+
+bill_summary <- lapply(hummingbird_network_filtered, function(mat) {
+  
+  bird_names <- colnames(mat)
+  
+  bill_values <- Hummingbird_traits$mean.bill.length..mm.[
+    match(bird_names, Hummingbird_traits$Taxonomy.following.IOC.2019)
+  ]
+  
+  unmatched <- bird_names[is.na(bill_values)]
+  if (length(unmatched) > 0) {
+    message("unmatched: ", paste(unmatched, collapse = ", "))
+  }
+  
+  mean_val <- ifelse(all(is.na(bill_values)), NA, mean(bill_values, na.rm = TRUE))
+  var_val  <- ifelse(sum(!is.na(bill_values)) < 2, NA, var(bill_values, na.rm = TRUE))
+  
+  return(c(Mean_Bill_Length = mean_val,
+           Var_Bill_Length  = var_val))
+})
+
+hummingbird_bill_mean <- data.frame(
+  DATASET          = names(bill_summary),
+  Mean_Bill_Length = unlist(lapply(bill_summary, `[[`, "Mean_Bill_Length")),
+  Var_Bill_Length  = unlist(lapply(bill_summary, `[[`, "Var_Bill_Length"))
+)
+
+hummingbird_bill_mean
+
+flower_summary <- lapply(hummingbird_network_filtered, function(mat) {
+  
+  plant_names <- rownames(mat)
+
+  flower_values <- Plant_traits$Corolla.length..mm.[
+    match(plant_names, Plant_traits$Plant.species..following.The.Plant.List.)
+  ]
+
+  unmatched <- plant_names[is.na(flower_values)]
+  if (length(unmatched) > 0) {
+    message("unmatched: ", paste(unmatched, collapse = ", "))
+  }
+
+  mean_val <- ifelse(all(is.na(flower_values)), NA, mean(flower_values, na.rm = TRUE))
+  var_val  <- ifelse(sum(!is.na(flower_values)) < 2, NA, var(flower_values, na.rm = TRUE))
+  
+  return(c(Mean_Corolla_Length = mean_val,
+           Var_Corolla_Length  = var_val))
+})
+
+plant_Corolla_mean <- data.frame(
+  DATASET          = names(flower_summary),
+  Mean_Corolla_Length = unlist(lapply(flower_summary, `[[`, "Mean_Corolla_Length")),
+  Var_Corolla_Length  = unlist(lapply(flower_summary, `[[`, "Var_Corolla_Length"))
+)
+
+
+#write.csv(hummingbird_bill_mean,"F:\\9-postdoc\\NC\\Nature communications_resubmission\\hummingbird_bill_mean.csv")
+#write.csv(plant_Corolla_mean,"F:\\9-postdoc\\NC\\Nature communications_resubmission\\plant_Corolla_mean.csv")
+#write.csv(host_DBH_mean,"F:\\9-postdoc\\NC\\Nature communications_resubmission\\host_DBH_mean.csv")
+```
+
+# network dissimilarity at genus level
+## compiled Plant-hummingbird network at genus level
+
+```{r}
+hummingbird_network_filtered_genus <- list()
+
+datasets <- names(hummingbird_network_filtered)
+length(datasets)
+
+for (i in 1:length(datasets)) {
+  dataset_name <- datasets[i]
+hummingbird_dataset1 <- as.data.frame(hummingbird_network_filtered[[i]])
+plant_species <- rownames(hummingbird_dataset1)
+hummingbird_dataset1$Genus <- sub(" .*", "", plant_species)
+hummingbird_dataset1_summary <- hummingbird_dataset1 %>%
+  group_by(Genus) %>%
+  summarise(across(everything(), sum))
+row_sums <- rowSums(hummingbird_dataset1_summary[, -which(names(hummingbird_dataset1_summary) == "Genus")])
+hummingbird_dataset1_summary <- hummingbird_dataset1_summary[row_sums != 0, ]
+hummingbird_dataset1_summary <- as.data.frame(hummingbird_dataset1_summary)
+rownames(hummingbird_dataset1_summary) <- hummingbird_dataset1_summary$Genus
+hummingbird_dataset1_summary$Genus <- NULL
+
+hummingbird_dataset1_summary_t <- t(hummingbird_dataset1_summary)
+hummingbird_dataset1_summary_t <- as.data.frame(hummingbird_dataset1_summary_t)
+hummingbird_species <- rownames(hummingbird_dataset1_summary_t)
+hummingbird_dataset1_summary_t$genus <- sub("\\..*", "", hummingbird_species)
+hummingbird_dataset1_summary_t <- hummingbird_dataset1_summary_t %>%
+  group_by(genus) %>%
+  summarise(across(everything(), sum))
+
+hummingbird_dataset1_summary_genus <- as.data.frame(hummingbird_dataset1_summary_t)
+
+rownames(hummingbird_dataset1_summary_genus) <- hummingbird_dataset1_summary_genus$genus
+
+hummingbird_dataset1_summary_genus$genus <- NULL
+hummingbird_dataset1_summary_genus <- t(hummingbird_dataset1_summary_genus)
+
+  hummingbird_network_filtered_genus[[dataset_name]] <- as.matrix(hummingbird_dataset1_summary_genus)
+}
+
+lapply(hummingbird_network_filtered_genus, dim)
+length(hummingbird_network_filtered_genus)
+
+
+#save(hummingbird_network_filtered_genus,file = "F:/9-postdoc/NC/world_network_collection/hummingbird_network_filtered_genus.RData")
+
+```
+
+## division of genus role (here will take about 5 mintues)
+```{r}
+
+length(hummingbird_network_filtered_genus)#47
+
+#hummingbird_network_filtered
+DATASET <- names(hummingbird_network_filtered_genus)
+length(DATASET)
+
+pollinator_role_genus <- matrix (nrow = 0, ncol = 5)
+plant_role_genus <- matrix (nrow = 0, ncol = 5)
+pb <- txtProgressBar(min = 0, max = length(DATASET), style = 3)
+i <- 1
+repeat{
+mod <- metaComputeModules(hummingbird_network_filtered_genus[[i]],method = "Beckett")
+pollinator_cz <- czvalues(mod,level = "higher",weighted = TRUE)
+plant_cz <- czvalues(mod,level = "lower",weighted = TRUE)
+
+merged_pollinator <- data.frame(pollinator.c = pollinator_cz$c, pollinator.z = pollinator_cz$z)
+merged_pollinator <- transform(merged_pollinator, Genus = rownames(merged_pollinator))
+merged_pollinator$DATASET <- DATASET[i] 
+
+merged_plant <- data.frame(plant.c = plant_cz$c,plant.z = plant_cz$z)
+merged_plant <- transform(merged_plant, Genus = rownames(merged_plant))
+merged_plant$DATASET <- DATASET[i]
+
+pollinator_role_genus <- rbind(pollinator_role_genus,merged_pollinator)
+plant_role_genus <- rbind(plant_role_genus,merged_plant)
+i <- i+1
+if(i>length(DATASET)) {
+    break
+}
+setTxtProgressBar(pb, i)
+}
+
+# calculate threshold (it takes few mintues)
+all_null_c <- list()
+all_null_z <- list()
+
+network_list <- lapply(hummingbird_network_filtered_genus, function(x) {
+  x <- as.matrix(x)
+  storage.mode(x) <- "integer"
+  x
+})
+
+for (i in 1:length(hummingbird_network_filtered_genus)) {
+  net <- network_list[[i]]
+
+  nulls <- nullmodel(net, N = 100, method = "r2dtable")
+
+  null_cz <- lapply(nulls, function(x) {
+    mod_null <- computeModules(x)
+    czvalues(mod_null, level="lower",weighted = TRUE)
+  })
+
+  all_null_c[[i]] <- unlist(lapply(null_cz, function(x) x$c))
+  all_null_z[[i]] <- unlist(lapply(null_cz, function(x) x$z))
+}
+
+
+global_null_c <- unlist(all_null_c)
+global_null_z <- unlist(all_null_z)
+
+global_null_c <- global_null_c[!is.na(global_null_c)]
+global_null_z <- global_null_z[!is.na(global_null_z)]
+
+c_threshold <- quantile(global_null_c, 0.95, na.rm = TRUE)
+z_threshold <- quantile(global_null_z, 0.95, na.rm = TRUE)
+
+cat("C_threshold (95%):", c_threshold, "\n")
+cat("Z_threshold (95%):", z_threshold, "\n")
+
+#total hummingbird_network
+#C_threshold (95%): 0.7327604 
+#Z_threshold (95%): 1.225464 
+#higher(hummingbird)
+#C_threshold (95%): 0.7334068 
+#Z_threshold (95%): 1.228585 
+#lower(plant)
+#C_threshold (95%): 0.7357481 
+#Z_threshold (95%): 1.787807
+
+pollinator_role_genus_division <- pollinator_role_genus %>%
+  mutate(roles = case_when(
+    pollinator.c <= 0.73 & pollinator.z <= 1.23 ~ "peripherals",
+    pollinator.c > 0.73 & pollinator.z <= 1.23 ~ "connectors",
+    pollinator.c <= 0.73 & pollinator.z > 1.23 ~ "module hubs",
+    pollinator.c > 0.73 & pollinator.z > 1.23 ~ "network hubs"
+  ))
+
+plant_role_genus_division <- plant_role_genus %>%
+  mutate(roles = case_when(
+    plant.c <= 0.74 & plant.z <= 1.79 ~ "peripherals",
+    plant.c > 0.74 & plant.z <= 1.79 ~ "connectors",
+    plant.c <= 0.74 & plant.z > 1.79 ~ "module hubs",
+    plant.c > 0.74 & plant.z > 1.79 ~ "network hubs"
+  ))
+length(unique(plant_role_genus_division$Genus))
+length(unique(pollinator_role_genus_division$Genus))
+
+
+table(plant_role_genus_division$roles)
+table(pollinator_role_genus_division$roles)
+
+#write.csv(pollinator_role_genus_division,"F:/9-postdoc/NC/world_network_collection/hummingbird_role_genus_division_threshold.csv")
+#write.csv(plant_role_genus_division,"F:/9-postdoc/NC/world_network_collection/plant_role_genus_division_threshold.csv")
+#save(epi_role_genus_division,tree_role_genus_division,pollinator_role_genus_division,plant_role_genus_division,file="F:/9-postdoc/NC/world_network_collection/role_division_genus_threshold.RData")
+
+```
+
+## dissimilarity of genera
+
+```{r}
+
+all_plants <- unique(unlist(lapply(hummingbird_network_filtered_genus, rownames)))
+all_animals <- unique(unlist(lapply(hummingbird_network_filtered_genus, colnames)))
+
+cat("number of hummingbird genus:", length(all_animals), "\n")
+cat("number of plant genus:", length(all_plants), "\n")
+
+plant_matrix <- t(sapply(hummingbird_network_filtered_genus, function(net) {
+  sapply(all_plants, function(sp) {
+    if (sp %in% rownames(net)) sum(net[sp, ]) else 0
+  })
+}))
+rownames(plant_matrix) <- names(hummingbird_network_filtered_genus)
+
+animal_matrix <- t(sapply(hummingbird_network_filtered_genus, function(net) {
+  sapply(all_animals, function(sp) {
+    if (sp %in% colnames(net)) sum(net[, sp]) else 0
+  })
+}))
+rownames(animal_matrix) <- names(hummingbird_network_filtered_genus)
+
+# Bray-Curtis index
+dist_bray_animals <- vegdist(animal_matrix, method = "bray")
+cat("\n===  Beta diversity of hummingbird genus (Bray-Curtis) ===\n")
+print(dist_bray_animals)
+
+dist_bray_plants <- vegdist(plant_matrix, method = "bray")
+cat("\n=== Beta diversity of plant genus (Bray-Curtis) ===\n")
+print(dist_bray_plants)
+
+dist_to_three_cols <- function(dist_matrix) {
+  mat <- as.matrix(dist_matrix)
+
+  rows <- rownames(mat)
+  cols <- colnames(mat)
+  
+  result <- data.frame(
+    Row = character(),
+    Col = character(),
+    Distance = numeric(),
+    stringsAsFactors = FALSE
+  )
+
+  for (i in 1:length(rows)) {
+    for (j in 1:length(cols)) {
+      if (i < j) {
+        result <- rbind(result, data.frame(
+          Row = rows[i],
+          Col = cols[j],
+          Distance = mat[i, j]
+        ))
+      }
+    }
+  }
+  
+  return(result)
+}
+
+bray_plants <- dist_to_three_cols(dist_bray_plants)
+
+bray_animals <- dist_to_three_cols(dist_bray_animals)
+
+bray_plants_renamed <- bray_plants %>%
+  rename(bray_plants_dist = Distance)
+
+bray_animals_renamed <- bray_animals %>%
+  rename(bray_animals_dist = Distance)
+
+pollination_genus_dist <- full_join(bray_animals_renamed,  bray_plants_renamed, by = c("Row", "Col"))
+
+str(pollination_genus_dist)
+
+pollination_genus_dist <- pollination_genus_dist %>%
+  rename(i = Row)
+pollination_genus_dist <- pollination_genus_dist %>%
+  rename(j = Col)
+
+animal_pa <- animal_matrix 
+animal_pa[animal_pa > 0] <- 1
+
+plant_pa <- plant_matrix   
+plant_pa[plant_pa > 0] <- 1
+
+beta_animal <- beta.pair(animal_pa, index.family = "sorensen")
+
+beta_plant <- beta.pair(plant_pa, index.family = "sorensen")
+
+sor_melt_plant <- melt(as.matrix(beta_plant$beta.sor), value.name = "beta_plant.sor")# total
+sim_melt_plant <- melt(as.matrix(beta_plant$beta.sim), value.name = "beta_plant.sim")#turnover
+sne_melt_plant <- melt(as.matrix(beta_plant$beta.sne), value.name = "beta_plant.sne")#nestedness
+
+beta_plant_final <- sor_melt_plant %>%
+  left_join(sim_melt_plant, by = c("Var1", "Var2")) %>%
+  left_join(sne_melt_plant, by = c("Var1", "Var2")) %>%
+  rename(i= Var1, j = Var2) %>%
+  filter(as.character(i) < as.character(j)) %>%
+  dplyr::select(i, j, beta_plant.sor, beta_plant.sim, beta_plant.sne)
+
+head(beta_plant_final)
+
+# animal
+sor_melt_animal <- melt(as.matrix(beta_animal$beta.sor), value.name = "beta_animal.sor")
+sim_melt_animal <- melt(as.matrix(beta_animal$beta.sim), value.name = "beta_animal.sim")
+sne_melt_animal <- melt(as.matrix(beta_animal$beta.sne), value.name = "beta_animal.sne")
+
+beta_animal_final <- sor_melt_animal %>%
+  left_join(sim_melt_animal, by = c("Var1", "Var2")) %>%
+  left_join(sne_melt_animal, by = c("Var1", "Var2")) %>%
+  rename(i = Var1, j = Var2) %>%
+  filter(as.character(i) < as.character(j)) %>%
+  dplyr::select(i, j, beta_animal.sor, beta_animal.sim, beta_animal.sne)
+
+head(beta_animal_final)
+
+beta_pollination_combined <- full_join(
+  beta_plant_final,
+  beta_animal_final,
+  by = c("i", "j"))
+
+dim(beta_pollination_combined)
+dim(pollination_genus_dist)
+
+#beta_pollination_genus
+beta_pollination_genus <- full_join(
+  beta_pollination_combined,
+  pollination_genus_dist,
+  by = c("i", "j"))
+dim(beta_pollination_genus)
+names(beta_pollination_genus)
+
+#save(beta_epiphytic_genus,beta_pollination_genus,file = "F:\\9-postdoc\\NC\\world_network_collection\\betaDiv_genus_level.Rdata")
+
+```
+
+## pairwise dissimilarity of interaction
+
+### pairwise dissimilarity
+
+```{r}
+
+# calculate pollination pairwise dissimilarity
+betaDiv_pollination_genus <- betalinkr_multi(webs2array(hummingbird_network_filtered_genus),
+                                               index = "bray", # use Bray-Curtis dissimilarity index 
+                                               binary = TRUE, # use abundance info
+                                               partitioning = "commondenom",
+                                               partition.st = TRUE,
+                                               partition.rr = TRUE)
+betaDiv_pollination_genus
+ratio <- betaDiv_pollination_genus[, "ST"] / betaDiv_pollination_genus[, "WN"]
+
+betaDiv_pollination_genus <- cbind(betaDiv_pollination_genus, `ST/WN` = ratio)
+colnames(betaDiv_pollination_genus)[colnames(betaDiv_pollination_genus) == "ST/WN"] <- "ST_WN"
+str(betaDiv_pollination_genus)
+
+plot(betaDiv_pollination_genus$ST.l~betaDiv_pollination_genus$ST.h)
+
+#save(betaDiv_epiphytic_genus, betaDiv_pollination_genus, file = "F:/9-postdoc/NC/world_network_collection/betaDiv_distance_genus.Rdata")
+
+```
+
+### pairwise dissimilarity matrix
+
+```{r}
+ids_pollination <- sort(unique(c(betaDiv_pollination_genus$i, betaDiv_pollination_genus$j)))
+
+length(ids_pollination)  # 47
+
+pairwise_to_matrix <- function(data, variable, ids) {
+
+  mat <- matrix(
+    NA_real_,
+    nrow = length(ids),
+    ncol = length(ids),
+    dimnames = list(ids, ids)
+  )
+
+  diag(mat) <- 0
+
+  row_id <- match(data$i, ids)
+  col_id <- match(data$j, ids)
+
+  stopifnot(
+    variable %in% names(data),
+    !anyNA(row_id),
+    !anyNA(col_id)
+  )
+
+  mat[cbind(row_id, col_id)] <- data[[variable]]
+  mat[cbind(col_id, row_id)] <- data[[variable]]
+
+  return(mat)
+}
+
+
+D_WN_ph <- pairwise_to_matrix(betaDiv_pollination_genus, "WN", ids_pollination)
+D_ST_ph <- pairwise_to_matrix(betaDiv_pollination_genus, "ST", ids_pollination)
+D_OS_ph <- pairwise_to_matrix(betaDiv_pollination_genus, "OS", ids_pollination)
+
+D_WN.repl_ph <- pairwise_to_matrix(betaDiv_pollination_genus, "WN.repl", ids_pollination)
+D_OS.repl_ph <- pairwise_to_matrix(betaDiv_pollination_genus, "OS.repl", ids_pollination)
+
+#save(D_WN_ph,D_ST_ph,D_OS_ph,D_WN.repl_ph,D_OS.repl_ph,file="F:/9-postdoc/NC/world_network_collection/betaDiv_pollination_matrix_genus.RData")
+
+```
+
+### pairwise geographic and climatic distance matrix
+
+```{r}
+
+# pollination_geographic_distance
+pollination_neotropic_site <- hummingbird_network_data_filter %>%
+  dplyr::select(DATASET, Latitude, Longitude)
+dim(pollination_neotropic_site)
+
+pollination_location <-  as.data.frame(pollination_neotropic_site)
+
+rownames(pollination_location) <- pollination_location[, 1]  
+pollination_location <- pollination_location[, -1]           
+
+haversine_distance <- function(lat1, lon1, lat2, lon2) {
+  lat1_rad <- lat1 * pi / 180
+  lon1_rad <- lon1 * pi / 180
+  lat2_rad <- lat2 * pi / 180
+  lon2_rad <- lon2 * pi / 180
+  dlat <- lat2_rad - lat1_rad
+  dlon <- lon2_rad - lon1_rad
+  a <- sin(dlat / 2)^2 + cos(lat1_rad) * cos(lat2_rad) * sin(dlon / 2)^2
+  c <- 2 * atan2(sqrt(a), sqrt(1 - a))
+  R <- 6371000
+  distance <- R * c
+  return(distance)
+}
+
+n <- nrow(pollination_location)
+
+distances <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- haversine_distance(pollination_location$Latitude[i], pollination_location$Longitude[i], pollination_location$Latitude[j], pollination_location$Longitude[j])
+      distances <- rbind(distances, data.frame(from = rownames(pollination_location)[i], to = rownames(pollination_location)[j], distance = dist))
+    }
+  }
+}
+distances$distance <- distances$distance / 1000    
+
+colnames(distances)[colnames(distances) == "from"] <- "i"
+colnames(distances)[colnames(distances) == "to"] <- "j"
+dim(distances)
+
+# calculate climatic difference
+pollination_neotropic_climate <- hummingbird_network_data_filter %>%
+  dplyr::select(DATASET, bio1, bio4,bio12, bio15)
+dim(pollination_neotropic_climate)
+pollination_climate <-  as.data.frame(pollination_neotropic_climate)
+rownames(pollination_climate) <- pollination_climate[, 1]  
+pollination_climate <- pollination_climate[, -1]           
+n <- nrow(pollination_climate)
+
+climate_distances_bio1 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) {  
+      dist <- abs(pollination_climate$bio1[i]- pollination_climate$bio1[j])
+      climate_distances_bio1 <- rbind(climate_distances_bio1, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio1 = dist))
+    }
+  }
+}
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "from"] <- "i"
+colnames(climate_distances_bio1)[colnames(climate_distances_bio1) == "to"] <- "j"
+
+betaDiv_pollination_bio1_distance_species <- merge(distances, climate_distances_bio1, by = c("i", "j"))
+
+climate_distances_bio4 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(pollination_climate$bio4[i]- pollination_climate$bio4[j])
+      climate_distances_bio4 <- rbind(climate_distances_bio4, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio4 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "from"] <- "i"
+colnames(climate_distances_bio4)[colnames(climate_distances_bio4) == "to"] <- "j"
+betaDiv_pollination_bio4_distance_species <- merge(betaDiv_pollination_bio1_distance_species, climate_distances_bio4, by = c("i", "j"))
+
+climate_distances_bio12 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) {
+      dist <- abs(pollination_climate$bio12[i]- pollination_climate$bio12[j])
+      climate_distances_bio12 <- rbind(climate_distances_bio12, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio12 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "from"] <- "i"
+colnames(climate_distances_bio12)[colnames(climate_distances_bio12) == "to"] <- "j"
+betaDiv_pollination_bio12_distance_species <- merge(betaDiv_pollination_bio4_distance_species, climate_distances_bio12, by = c("i", "j"))
+
+climate_distances_bio15 <- data.frame(from = integer(), to = integer(), distance = numeric())
+
+for (i in 1:n) {
+  for (j in i:n) {
+    if (i != j) { 
+      dist <- abs(pollination_climate$bio15[i]- pollination_climate$bio15[j])
+      climate_distances_bio15 <- rbind(climate_distances_bio15, data.frame(from = rownames(pollination_climate)[i], to = rownames(pollination_climate)[j], distance_bio15 = dist))
+    }
+  }
+}
+
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "from"] <- "i"
+colnames(climate_distances_bio15)[colnames(climate_distances_bio15) == "to"] <- "j"
+betaDiv_pollination_distance <- merge(betaDiv_pollination_bio12_distance_species, climate_distances_bio15, by = c("i", "j"))
+
+str(betaDiv_pollination_distance)
+
+# 2. 获取网络编号
+ids_pollination <- sort(unique(c(betaDiv_pollination_distance$i, betaDiv_pollination_distance$j)))
+
+# 检查网络数量
+length(ids_pollination)  # 预计47
+
+# 3. 定义转换函数
+pairwise_to_matrix <- function(data, variable, ids) {
+
+  mat <- matrix(
+    NA_real_,
+    nrow = length(ids),
+    ncol = length(ids),
+    dimnames = list(ids, ids)
+  )
+
+  diag(mat) <- 0
+
+  row_id <- match(data$i, ids)
+  col_id <- match(data$j, ids)
+
+  stopifnot(
+    variable %in% names(data),
+    !anyNA(row_id),
+    !anyNA(col_id)
+  )
+
+  mat[cbind(row_id, col_id)] <- data[[variable]]
+  mat[cbind(col_id, row_id)] <- data[[variable]]
+
+  return(mat)
+}
+
+# 5. 生成地理与气候差异矩阵
+D_geo_ph <- pairwise_to_matrix(betaDiv_pollination_distance, "distance", ids_pollination)
+D_bio1_ph <- pairwise_to_matrix(betaDiv_pollination_distance, "distance_bio1", ids_pollination)
+D_bio4_ph <- pairwise_to_matrix(betaDiv_pollination_distance, "distance_bio4", ids_pollination)
+D_bio12_ph <- pairwise_to_matrix(betaDiv_pollination_distance, "distance_bio12", ids_pollination)
+D_bio15_ph <- pairwise_to_matrix(betaDiv_pollination_distance, "distance_bio15", ids_pollination)
+
+#save(betaDiv_epiphytic_distance,betaDiv_pollination_distance,file="F:/9-postdoc/NC/world_network_collection/distance_genus.RData")
+
+#save(D_geo_ph,D_bio1_ph,D_bio4_ph,D_bio12_ph,D_bio15_ph,file="F:/9-postdoc/NC/world_network_collection/distance_pollination_matrix_genus.RData")
+```
+
+## multisite dissimilarity of interaction
+
+### write the intdiv_zeta function
+
+```{r}
+# refers the published paper “A multi- site method to capture turnover in rare to common interactions in bipartite species networks”
+
+intdiv_zeta <- function(subwebs, xy){
+  n.net  <- dim(subwebs)[3]        
+  n.rows <- dim(subwebs)[1]        
+  n.cols <- dim(subwebs)[2]       
+  
+  Mtot <- array(NA, c(n.net, n.rows, n.cols))
+  for(i in 1:n.net)
+    Mtot[i,,] <- subwebs[,,i]
+  
+  Ptot <- array(1,c(n.net, n.rows, n.cols))
+  for(i in 1:n.net){
+    Ptot[i,which(rowSums(Mtot[i,,])==0),] <- 0
+    Ptot[i,,which(colSums(Mtot[i,,])==0)] <- 0
+  }
+  
+  ## zeta 2-12 ##
+  
+  zeta_cc <- list()
+  zeta_rw_tot <- list()
+  zeta_rw <- list()
+  zeta_sp_rw <- list()
+  zeta_sp <- list()
+  zeta_sp_tot <- list()
+  spat.dist <- list()
+  for(i in 2:n.net){
+    print(i)
+    zeta_cc[[i-1]] <- numeric()
+    zeta_rw_tot[[i-1]] <- numeric()
+    zeta_rw[[i-1]] <- numeric()
+    zeta_sp_rw[[i-1]] <- numeric()
+    zeta_sp[[i-1]] <- numeric()
+    zeta_sp_tot[[i-1]] <- numeric()
+    spat.dist[[i-1]] <- numeric()
+    
+    ind <- combn(n.net,i)
+    
+    for(comb in 1:ncol(ind)){
+      
+      M <- Mtot[ind[,comb],,]
+      P <- Ptot[ind[,comb],,]
+      
+      ## zeta_cc = zeta_sp + zeta_sp_rw + zeta_rw ##
+      
+      M_inter <- apply(M,c(2,3),prod)
+      M_union <- (apply(M,c(2,3),sum)>0)*1
+      
+      zeta_cc[[i-1]][comb] <- 1-sum(M_inter)/sum(M_union)
+      
+      ## zeta_rw_tot = zeta_rw + zeta_sp_rw ##
+
+      P_inter <- apply(P,c(2,3),prod)
+      P_union <- (apply(P,c(2,3),sum)>0)*1
+      
+      miss <- (apply((1-M)*P,c(2,3),sum)>0)*1
+      obs <- (apply(M*P,c(2,3),sum)>0)*1
+      
+      zeta_rw_tot[[i-1]][comb] <- sum(miss*obs)/sum(M_union)
+      
+      ## zeta_rw ##
+      
+      zeta_rw[[i-1]][comb] <- sum(P_inter*(1-M_inter)*M_union)/sum(M_union)
+      
+      ## others ##
+
+      zeta_sp_rw[[i-1]][comb] <- zeta_rw_tot[[i-1]][comb] - zeta_rw[[i-1]][comb]
+      
+      zeta_sp[[i-1]][comb] <- zeta_cc[[i-1]][comb] - zeta_rw_tot[[i-1]][comb]
+      
+      zeta_sp_tot[[i-1]][comb] <- zeta_sp_rw[[i-1]][comb] + zeta_sp[[i-1]][comb]
+      
+      spat.dist[[i-1]][comb] <- mean(dist(xy[ind[,comb],]))
+      
+    }
+  }
+  
+  zetaOUTlist <- list(zeta_cc, zeta_rw_tot, zeta_rw, zeta_sp_rw, zeta_sp, zeta_sp_tot, spat.dist)
+  names(zetaOUTlist) <- c("zeta_cc", "zeta_rw_tot", "zeta_rw", "zeta_sp_rw", "zeta_sp", "zeta_sp_tot", "spat.dist")
+  
+  return(zetaOUTlist)
+}
+```
+
+### calculate pollination multi-site dissimilarity
+
+```{r}
+
+length(hummingbird_network_filtered_genus)
+# choose pollination network that including 50~100 species
+
+intdiv_zeta <- function(subwebs, xy){
+  n.net  <- dim(subwebs)[3]         
+  n.rows <- dim(subwebs)[1]         
+  n.cols <- dim(subwebs)[2]         
+  
+  Mtot <- array(NA, c(n.net, n.rows, n.cols))
+  for(i in 1:n.net)
+    Mtot[i,,] <- subwebs[,,i]
+  
+  Ptot <- array(1,c(n.net, n.rows, n.cols))
+  for(i in 1:n.net){
+    Ptot[i,which(rowSums(Mtot[i,,])==0),] <- 0
+    Ptot[i,,which(colSums(Mtot[i,,])==0)] <- 0
+  }
+  
+  
+  ################
+  ## zeta 2-13 ##
+  ##############
+  zeta_cc <- list()
+  zeta_rw_tot <- list()
+  zeta_rw <- list()
+  zeta_sp_rw <- list()
+  zeta_sp <- list()
+  zeta_sp_tot <- list()
+  spat.dist <- list()
+  for(i in n.net:n.net){
+    print(i)
+    zeta_cc[[i-1]] <- numeric()
+    zeta_rw_tot[[i-1]] <- numeric()
+    zeta_rw[[i-1]] <- numeric()
+    zeta_sp_rw[[i-1]] <- numeric()
+    zeta_sp[[i-1]] <- numeric()
+    zeta_sp_tot[[i-1]] <- numeric()
+    spat.dist[[i-1]] <- numeric()
+    
+    ind <- combn(n.net,i)
+
+    for(comb in 1:ncol(ind)){
+      
+      M <- Mtot[ind[,comb],,]
+      P <- Ptot[ind[,comb],,]
+      
+      ###############################################
+      ## zeta_cc = zeta_sp + zeta_sp_rw + zeta_rw ##
+      #############################################
+      
+      M_inter <- apply(M,c(2,3),prod)
+      M_union <- (apply(M,c(2,3),sum)>0)*1
+      
+      zeta_cc[[i-1]][comb] <- 1-sum(M_inter)/sum(M_union)
+      
+      
+      #########################################
+      ## zeta_rw_tot = zeta_rw + zeta_sp_rw ##
+      #######################################
+      
+      P_inter <- apply(P,c(2,3),prod)
+      P_union <- (apply(P,c(2,3),sum)>0)*1
+      
+      miss <- (apply((1-M)*P,c(2,3),sum)>0)*1
+      obs <- (apply(M*P,c(2,3),sum)>0)*1
+      
+      zeta_rw_tot[[i-1]][comb] <- sum(miss*obs)/sum(M_union)
+      
+      
+      ##############
+      ## zeta_rw ##
+      ############
+      
+      zeta_rw[[i-1]][comb] <- sum(P_inter*(1-M_inter)*M_union)/sum(M_union)
+      
+      
+      #############
+      ## others ##
+      ###########
+      
+      zeta_sp_rw[[i-1]][comb] <- zeta_rw_tot[[i-1]][comb] - zeta_rw[[i-1]][comb]
+      
+      zeta_sp[[i-1]][comb] <- zeta_cc[[i-1]][comb] - zeta_rw_tot[[i-1]][comb]
+      
+      zeta_sp_tot[[i-1]][comb] <- zeta_sp_rw[[i-1]][comb] + zeta_sp[[i-1]][comb]
+      
+      spat.dist[[i-1]][comb] <- mean(dist(xy[ind[,comb],]))
+      
+    }
+  }
+  
+  zetaOUTlist <- list(zeta_cc, zeta_rw_tot, zeta_rw, zeta_sp_rw, zeta_sp, zeta_sp_tot, spat.dist)
+  names(zetaOUTlist) <- c("zeta_cc", "zeta_rw_tot", "zeta_rw", "zeta_sp_rw", "zeta_sp", "zeta_sp_tot", "spat.dist")
+  
+  return(zetaOUTlist)
+}
+
+
+all.rows <- unique(unlist(lapply(hummingbird_network_filtered_genus, rownames)))
+all.cols <- unique(unlist(lapply(hummingbird_network_filtered_genus, colnames)))
+net.names <- names(hummingbird_network_filtered_genus)
+n.net <- length(net.names)
+length(all.rows)
+length(all.cols)
+length(net.names)
+
+all.rows <- sort(all.rows)
+all.cols <- sort(all.cols)
+
+aligned_list <- lapply(hummingbird_network_filtered_genus, function(mat) {
+  out <- matrix(0, nrow = length(all.rows), ncol = length(all.cols),
+                dimnames = list(all.rows, all.cols))
+  rn <- rownames(mat)
+  cn <- colnames(mat)
+  out[match(rn, all.rows), match(cn, all.cols)] <- mat
+  return(out)
+})
+
+subwebs <- array(unlist(aligned_list),
+                 dim = c(length(all.rows), length(all.cols), length(aligned_list)),
+                 dimnames = list(all.rows, all.cols,net.names))
+
+dimnames(subwebs)[[3]]       
+sites_to_keep <- dimnames(subwebs)[[3]]
+
+# location and climate information of 12 pollination network
+pollination_site_climate12 <- hummingbird_network_data_filter[hummingbird_network_data_filter$DATASET %in% sites_to_keep, ]
+
+xy12 <- pollination_site_climate12[c("DATASET", "Longitude", "Latitude")] 
+rownames(xy12) <- xy12$DATASET  
+xy12$DATASET <- NULL  
+dim(xy12)
+
+utm_zone <- floor((mean(xy12$Longitude) + 180) / 6) + 1#20
+utm_epsg <- ifelse(mean(xy12$Latitude) > 0, 32600 + utm_zone, 32700 + utm_zone)#32720
+
+sf_pts <- st_as_sf(xy12, coords = c("Longitude", "Latitude"), crs = 4326) |>
+  st_transform(crs = utm_epsg)  
+xy <- st_coordinates(sf_pts)     
+rownames(xy) <- rownames(xy12) 
+
+zeta_pollination <- intdiv_zeta(subwebs, xy)
+
+net_size_hummingbird <- map_int(hummingbird_network_filtered_genus, ~ nrow(.x) + ncol(.x))
+
+pollination_list_genus_filter <- hummingbird_network_filtered_genus[net_size_hummingbird >30]
+
+length(pollination_list_genus_filter)  # 13 pollination networks
+
+all.rows <- unique(unlist(lapply(pollination_list_genus_filter, rownames)))
+all.cols <- unique(unlist(lapply(pollination_list_genus_filter, colnames)))
+net.names <- names(pollination_list_genus_filter)
+n.net <- length(net.names)
+length(all.rows)
+length(all.cols)
+length(net.names)
+
+all.rows <- sort(all.rows)
+all.cols <- sort(all.cols)
+
+aligned_list <- lapply(pollination_list_genus_filter, function(mat) {
+  out <- matrix(0, nrow = length(all.rows), ncol = length(all.cols),
+                dimnames = list(all.rows, all.cols))
+  rn <- rownames(mat)
+  cn <- colnames(mat)
+  out[match(rn, all.rows), match(cn, all.cols)] <- mat
+  return(out)
+})
+
+subwebs <- array(unlist(aligned_list),
+                 dim = c(length(all.rows), length(all.cols), length(aligned_list)),
+                 dimnames = list(all.rows, all.cols,net.names))
+
+dimnames(subwebs)[[3]]       
+sites_to_keep <- dimnames(subwebs)[[3]]
+
+# location and climate information of 12 pollination network
+pollination_site_climate12 <- hummingbird_network_data_filter[hummingbird_network_data_filter$DATASET %in% sites_to_keep, ]
+
+xy12 <- pollination_site_climate12[c("DATASET", "Longitude", "Latitude")] 
+rownames(xy12) <- xy12$DATASET  
+xy12$DATASET <- NULL  
+dim(xy12)
+
+utm_zone <- floor((mean(xy12$Longitude) + 180) / 6) + 1#20
+utm_epsg <- ifelse(mean(xy12$Latitude) > 0, 32600 + utm_zone, 32700 + utm_zone)#32720
+
+sf_pts <- st_as_sf(xy12, coords = c("Longitude", "Latitude"), crs = 4326) |>
+  st_transform(crs = utm_epsg)  
+xy <- st_coordinates(sf_pts)     
+rownames(xy) <- rownames(xy12) 
+
+zeta_pollination <- intdiv_zeta(subwebs, xy)
+
+# change to data.frame
+zeta_pollination_cc <- zeta_pollination$zeta_cc
+zeta_pollination_sp <- zeta_pollination$zeta_sp
+zeta_pollination_rw <- zeta_pollination$zeta_rw
+zeta_pollination_sp_rw <- zeta_pollination$zeta_sp_rw
+zeta_pollination_dist <- zeta_pollination$spat.dist
+
+df_zeta_cc <- zeta_pollination_cc %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_cc = as.numeric(values))
+
+df_zeta_sp <- zeta_pollination_sp %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp = as.numeric(values))
+
+df_zeta_rw <- zeta_pollination_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_rw = as.numeric(values))
+
+df_zeta_sp_rw <- zeta_pollination_sp_rw %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_sp_rw = as.numeric(values))
+
+df_zeta_dist <- zeta_pollination_dist %>%
+  enframe(name = "order", value = "values") %>%     
+  unnest_longer(values, indices_to = "idx") %>%      
+  mutate(zeta_dist = as.numeric(values))
+
+df_pollination <- bind_cols(df_zeta_cc$order,df_zeta_cc$idx,df_zeta_cc$zeta_cc, df_zeta_sp$zeta_sp,df_zeta_rw$zeta_rw,df_zeta_sp_rw$zeta_sp_rw, df_zeta_dist$zeta_dist)
+df_pollination <- setNames(df_pollination, c("order", "idx", "zeta_cc", "zeta_sp", "zeta_rw", "zeta_sp_rw", "zeta_dist"))
+
+zeta_pollination_genus <- as.data.frame(df_pollination)
+zeta_pollination_genus$order <- zeta_pollination_genus$order+1
+table(zeta_pollination_genus$order)
+zeta_pollination_genus$zeta_dist <- zeta_pollination_genus$zeta_dist *0.001
+zeta_pollination_genus$net_type <- "pollination"
+str(zeta_pollination_genus)
+
+#save(zeta_pollination_genus,file="F:/9-postdoc/NC/world_network_collection/zeta_pollination_genus.Rdata")
+
+```

@@ -1,0 +1,3459 @@
+---
+title: "NC_revision_code_Tables_and_Figures"
+author: "Hai-Xia Hu"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# load source data
+```{r}
+load("F:/9-postdoc/NC/world_network_collection/epiphytic_network_data_filter.RData")
+load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_data_filter.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/role_division_genus_threshold.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/betaDiv_distance_genus.Rdata")
+load("F:/9-postdoc/NC/world_network_collection/distance_genus.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/betaDiv_epiphytic_matrix_genus.RData")
+load("F:/9-postdoc/NC/world_network_collection/betaDiv_pollination_matrix_genus.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/distance_epiphytic_matrix_genus.RData")
+load("F:/9-postdoc/NC/world_network_collection/distance_pollination_matrix_genus.RData")
+
+load("F:/9-postdoc/NC/world_network_collection/zeta_pollination_genus.Rdata")
+load("F:/9-postdoc/NC/world_network_collection/zeta_epiphytic_genus.Rdata")
+
+load("F:\\9-postdoc\\NC\\world_network_collection\\betaDiv_genus_level.Rdata")
+
+load("F:/9-postdoc/NC/world_network_collection/sampling_completeness.RData")
+
+Sampling_Duration <- read.csv(
+  "F:/9-postdoc/NC/world_network_collection/Sampling_Duration.csv",
+  stringsAsFactors = FALSE
+)
+
+host_DBH_mean <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\host_DBH_mean.csv")
+plant_Corolla_mean <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\plant_Corolla_mean.csv")
+
+```
+
+
+# load package
+```{r}
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(ggspatial)
+library(dplyr)
+library(ggpubr)
+library(patchwork)
+library(lme4)
+library(car)
+library(lmtest)
+library(ggbiplot)
+library(tidyr)
+library(scales)
+library(rstatix)
+library(purrr)
+library(ggplot2)
+library(patchwork)
+library(scales)
+library(grid)
+library(vegan)
+library(QuantPsyc)
+library(tibble)
+library(lmtest)
+library(MASS) 
+library(cowplot)  
+library(ecodist)
+
+```
+
+
+# Figures and Tables
+## Figure 1a 
+```{r}
+epiphytic_network_location_data <- epiphytic_network_data_filter[,1:4]
+hummingbird_network_location_data <- hummingbird_network_data_filter[,1:4]
+
+epiphytic_network_location_data$Type <- "Epiphyte-Host"
+hummingbird_network_location_data$Type <- "Hummingbird-Plant"
+
+All_network_location_data <- rbind(epiphytic_network_location_data, 
+                                hummingbird_network_location_data)
+
+world <- ne_countries(scale = "medium", returnclass = "sf")
+
+col <- c( "#167153","#762a83")
+eiphytic_hummingbird_map<- ggplot(data = world) +
+  geom_sf(fill= "antiquewhite") + 
+  annotation_scale(location = "bl", width_hint = 0.3) +
+  annotation_north_arrow(location = "bl", which_north = "true", 
+                         pad_x = unit(0.2, "in"), pad_y = unit(0.4, "in"),
+                         style = north_arrow_fancy_orienteering) +
+  coord_sf(xlim = c(-100, -35), ylim = c(30, -30))+
+  geom_point(data = All_network_location_data,
+             aes(x = Longitude, y = Latitude, color = Type), alpha = 0.7,size = 2.5) +
+  scale_color_manual(values = col) +
+  theme(legend.position = c(0.85,0.8),
+        legend.text = element_text(size = 12),  
+        panel.background = element_rect(fill = "aliceblue"),
+        panel.border = element_rect(color = "black", fill = NA, size = 1),
+        panel.grid.major = element_line(color = "gray", linetype = "dashed"),  
+        axis.title = element_text(size = 12))
+
+eiphytic_hummingbird_map 
+
+```
+
+## Figure 2 
+```{r}
+epiphytic_network_metrics_filter <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+hummingbird_network_metrics_filter <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+metrics <- c("DATASET","wNODF", "H2", "modularity")
+
+results_epiphytic <- data.frame(
+  mean   = sapply(epiphytic_network_metrics_filter[metrics], mean, na.rm = TRUE),
+  se     = sapply(epiphytic_network_metrics_filter[metrics], function(x) {
+    sd(x, na.rm = TRUE) / sqrt(sum(!is.na(x)))
+  })
+)
+results_epiphytic
+
+
+results_hummingbird <- data.frame(
+  mean   = sapply(hummingbird_network_metrics_filter[metrics], mean, na.rm = TRUE),
+  se     = sapply(hummingbird_network_metrics_filter[metrics], function(x) {
+    sd(x, na.rm = TRUE) / sqrt(sum(!is.na(x)))
+  })
+)
+results_hummingbird
+
+
+All_network_metrics <- rbind(epiphytic_network_metrics_filter, 
+                                hummingbird_network_metrics_filter)
+
+p_value_wNODF <- ggpubr::compare_means(
+  wNODF ~ Type,
+  data = All_network_metrics,
+  method = "wilcox.test"
+)
+
+print(p_value_wNODF)
+
+col <- c( "#167153","#762a83")
+count_Type_metrics <- All_network_metrics %>%
+  count(Type) 
+mean_type_metrics <- All_network_metrics %>%
+  group_by(Type) %>%
+  summarise(across(everything(), mean))
+head(mean_type_metrics)
+
+# 1) Fig_2_a 
+ecological_network_boxplot_wNODF <- ggplot(All_network_metrics, aes(x = Type, y = wNODF, fill = Type)) +
+  geom_boxplot() +  
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_metrics, aes(x = Type, y = 0, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c(  "Hummingbird-Plant","Epiphyte-Host")),
+                     label = "p.signif" 
+  ) + 
+  scale_fill_manual(values = col) + 
+  labs(x = "", 
+       y = "wNODF") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none",  
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank(), 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13),
+    axis.ticks = element_line(color = "black") 
+  )
+ecological_network_boxplot_wNODF
+
+# 2) Fig_2_b
+ecological_network_boxplot_modularity <- ggplot(All_network_metrics, aes(x = Type, y = modularity, fill = Type)) +
+  geom_boxplot() +  
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_metrics, aes(x = Type, y = 0, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c( "Hummingbird-Plant","Epiphyte-Host")),
+                     label = "p.signif" 
+  ) + 
+  scale_fill_manual(values = col) + 
+  labs(x = "", 
+       y = "modularity") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none",  
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank(), 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13),
+    axis.ticks = element_line(color = "black") 
+  )
+
+ecological_network_boxplot_modularity
+
+# 3) Fig_2_c
+ecological_network_boxplot_H2 <- ggplot(All_network_metrics, aes(x = Type, y = H2, fill = Type)) +
+  geom_boxplot() +  
+  geom_jitter(width = 0.2, size = 2, alpha = 0.4) + 
+  geom_text(data = count_Type_metrics, aes(x = Type, y = 0, label = n), vjust = 1.5, size = 3) + 
+  stat_compare_means(method = "wilcox.test",  
+                     comparisons = list(c("Hummingbird-Plant","Epiphyte-Host")),
+                     label = "p.signif" 
+  ) + 
+  scale_fill_manual(values = col) + 
+  labs(x = "", 
+       y = "H2") + 
+  theme_minimal()  + 
+  theme(
+    legend.position = "none",  
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank(), 
+    axis.text = element_text(size = 13), 
+    axis.title = element_text(size = 13),
+    axis.ticks = element_line(color = "black") 
+  )
+
+ecological_network_boxplot_H2
+
+
+# combined
+network_metircs_compare <- ecological_network_boxplot_wNODF +ecological_network_boxplot_modularity  +ecological_network_boxplot_H2 +
+  plot_layout(ncol = 3) 
+network_metircs_compare
+
+# pairwise wilcox test the difference between two types of networks
+network_wNODF_species <- All_network_metrics %>% 
+  pairwise_wilcox_test(wNODF ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+network_H2_species <- All_network_metrics %>% 
+  pairwise_wilcox_test(H2 ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+network_modularity_species <- All_network_metrics %>% 
+  pairwise_wilcox_test(modularity ~ Type, p.adjust.method = "none") %>%
+  as.data.frame()
+
+network_wNODF_species;network_H2_species;network_modularity_species
+```
+
+
+## Figure 3 and Supplementary Table 4 
+```{r}
+epiphytic_location_climate_metrics_filter <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity,Latitude,Longitude,Altitude,bio1, bio4, bio12, bio15, Type)
+
+hummingbird_location_climate_metrics_filter <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Latitude,Longitude,Altitude,bio1, bio4, bio12, bio15, Type)
+
+epiphytic_site_metrics_species_trait <- merge(
+  epiphytic_location_climate_metrics_filter, host_DBH_mean,
+  by = "DATASET",
+  all = FALSE)
+
+pollination_site_metrics_species_trait <-merge(
+  hummingbird_location_climate_metrics_filter, 
+  plant_Corolla_mean,
+  by = "DATASET",
+  all = FALSE)
+
+names(epiphytic_site_metrics_species_trait)
+names(pollination_site_metrics_species_trait)
+
+# Supplementary Table 4
+
+#epiphyte-host network
+vars_to_scale <- c("Latitude", "Longitude", "Altitude",
+                   "bio1", "bio4", "bio12", "bio15",
+                   "mean_DBH", "var_DBH",
+                   "wNODF", "H2", "modularity")
+
+epiphytic_scaled <- epiphytic_site_metrics_species_trait
+epiphytic_scaled[vars_to_scale] <- scale(epiphytic_scaled[vars_to_scale])
+
+#climate ~ location
+m_bio1  <- lm(bio1  ~ Latitude + Altitude, data = epiphytic_scaled)
+shapiro.test(resid(m_bio1))
+
+bptest(m_bio1)
+summary(m_bio1)
+
+m_bio4  <- lm(bio4  ~ Latitude +  Altitude, data = epiphytic_scaled)
+
+m_bio12 <- lm(bio12 ~ Latitude + Altitude, data = epiphytic_scaled)
+shapiro.test(resid(m_bio12))
+bptest(m_bio12)
+summary(m_bio12)
+
+m_bio15 <- lm(bio15 ~ Latitude +  Altitude, data = epiphytic_scaled)
+vif(lm(bio1  ~ Latitude + Altitude, data = epiphytic_scaled))
+
+# trait ~ location + climate
+m_DBH_mean <- lm(mean_DBH ~ Latitude +bio1 + bio4 + bio12 + bio15,
+                 data = epiphytic_scaled)
+m_DBH_var  <- lm(var_DBH  ~ Latitude + bio1 + bio4 + bio12 + bio15,
+                 data = epiphytic_scaled)
+
+vif(lm(mean_DBH ~ Latitude +bio1 + bio4 + bio12 + bio15,
+                 data = epiphytic_scaled))
+
+# structure ~ trait + location + climate
+m_wNODF <- lm(wNODF ~ Latitude +
+                bio1 + bio4 + bio12 + bio15 +
+                mean_DBH + var_DBH,
+              data = epiphytic_scaled)
+shapiro.test(resid(m_wNODF))
+bptest(m_wNODF)
+summary(m_wNODF)
+
+m_H2 <- lm(H2 ~ Latitude +
+             bio1 + bio4 + bio12 + bio15 +
+             mean_DBH + var_DBH,
+           data = epiphytic_scaled)
+
+m_modularity <- lm(modularity ~ Latitude + 
+                     bio1 + bio4 + bio12 + bio15 +
+                     mean_DBH + var_DBH,
+                   data = epiphytic_scaled)
+
+vif(lm(modularity ~ Latitude + 
+                     bio1 + bio4 + bio12 + bio15 +
+                     mean_DBH + var_DBH,
+                   data = epiphytic_scaled))
+
+summary(m_wNODF)
+
+#plant-hummingbird network
+vars_to_scale <- c("Latitude", "Longitude", "Altitude",
+                   "bio1", "bio4", "bio12", "bio15",
+                   "Mean_Corolla_Length", "Var_Corolla_Length",
+                   "wNODF", "H2", "modularity")
+
+hummingbird_scaled <- pollination_site_metrics_species_trait
+hummingbird_scaled[vars_to_scale] <- scale(hummingbird_scaled[vars_to_scale])
+
+#climate ~ location
+m_bio1  <- lm(bio1  ~ Latitude + Altitude, data = hummingbird_scaled)
+shapiro.test(resid(m_bio1))
+bptest(m_bio1)
+summary(m_bio1)
+
+m_bio4  <- lm(bio4  ~ Latitude +  Altitude, data = hummingbird_scaled)
+shapiro.test(resid(m_bio4))
+bptest(m_bio4)
+summary(m_bio4)
+
+m_bio12 <- lm(bio12 ~ Latitude + Altitude, data = hummingbird_scaled)
+shapiro.test(resid(m_bio12))
+bptest(m_bio12)
+summary(m_bio12)
+
+m_bio15 <- lm(bio15 ~ Latitude +  Altitude, data = hummingbird_scaled)
+vif(lm(bio1  ~ Latitude + Altitude, data = hummingbird_scaled))
+
+# trait ~ location + climate
+m_Corolla_mean <- lm(Mean_Corolla_Length ~ Latitude +bio1 + bio4 + bio12 + bio15,
+                 data = hummingbird_scaled)
+shapiro.test(resid(m_Corolla_mean))
+bptest(m_Corolla_mean)
+summary(m_Corolla_mean)
+
+m_Corolla_var  <- lm(Var_Corolla_Length  ~ Latitude + bio1 + bio4 + bio12 + bio15,
+                 data = hummingbird_scaled)
+shapiro.test(resid(m_Corolla_var))
+bptest(m_Corolla_var)
+summary(m_Corolla_var)
+
+vif(lm(Mean_Corolla_Length ~ Latitude +bio1 + bio4 + bio12 + bio15,
+                 data = hummingbird_scaled))
+
+# structure ~ trait + location + climate
+m_wNODF <- lm(wNODF ~ Latitude +
+                bio1 + bio4 + bio12 + bio15 +
+                Mean_Corolla_Length+Var_Corolla_Length,
+              data = hummingbird_scaled)
+
+m_H2 <- lm(H2 ~ Latitude +
+             bio1 + bio4 + bio12 + bio15 +
+                Mean_Corolla_Length+Var_Corolla_Length,
+           data = hummingbird_scaled)
+shapiro.test(resid(m_H2))
+bptest(m_H2)
+summary(m_H2)
+
+m_modularity <- lm(modularity ~ Latitude + 
+                     bio1 + bio4 + bio12 + bio15 +
+                Mean_Corolla_Length+Var_Corolla_Length,
+                   data = hummingbird_scaled)
+vif(lm(modularity ~ Latitude + 
+                     bio1 + bio4 + bio12 + bio15 +
+                Mean_Corolla_Length+Var_Corolla_Length,
+                   data = hummingbird_scaled))
+shapiro.test(resid(m_modularity))
+bptest(m_modularity)
+summary(m_modularity)
+
+# Figure 3
+
+epiphytic_pcadata <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    wNODF, H2, modularity,Latitude,Longitude,Altitude,bio1, bio4, bio12, bio15)
+
+pollination_pcadata <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    wNODF, H2, modularity, Latitude,Longitude,Altitude,bio1, bio4, bio12, bio15)
+
+pca_result_epiphytic <- prcomp(
+  epiphytic_pcadata,
+  center = TRUE,
+  scale. = TRUE
+)
+
+pca_result_pollination <- prcomp(
+  pollination_pcadata,
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(pca_result_epiphytic)
+summary(pca_result_pollination)
+
+round(pca_result_epiphytic$rotation[, 1:2], 3)
+round(pca_result_pollination$rotation[, 1:2], 3)
+
+col_epi <- "#167153"
+col_pol <- "#762A83"
+
+theme_pca <- theme_classic(base_size = 10) +
+  theme(
+    panel.border = element_rect(
+      colour = "black",
+      fill = NA,
+      linewidth = 0.4
+    ),
+    axis.line = element_blank(),
+    axis.ticks = element_line(
+      colour = "black",
+      linewidth = 0.4
+    ),
+    axis.text = element_text(
+      size = 9,
+      colour = "black"
+    ),
+    axis.title = element_text(
+      size = 10,
+      colour = "black"
+    ),
+    plot.title = element_blank()
+  )
+
+# Fig. 3c
+epi_pca <- ggbiplot(
+  pca_result_epiphytic,
+  scale = 0,
+  point.size = 1.8,
+  alpha = 0.7,
+  var.axes = TRUE,
+  varname.size = 3,
+  varname.color = "black"
+) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    colour = "grey75",
+    linewidth = 0.4
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey75",
+    linewidth = 0.4
+  ) +
+  coord_cartesian() +
+  theme_pca
+
+# Fig. 3d
+pol_pca <- ggbiplot(
+  pca_result_pollination,
+  scale = 0,
+  point.size = 1.8,
+  alpha = 0.7,
+  var.axes = TRUE,
+  varname.size = 3,
+  varname.color = "black"
+) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    colour = "grey75",
+    linewidth = 0.4
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey75",
+    linewidth = 0.4
+  ) +
+  coord_cartesian() +
+  theme_pca
+
+pca_factor <- patchwork::wrap_plots(
+  epi_pca,
+  pol_pca,
+  ncol = 2
+) +
+  plot_annotation(tag_levels = "a")
+
+print(pca_factor)
+
+
+```
+
+## Figure 4 and Supplementary Fig.3
+```{r}
+epi_role_genus_division <- epi_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+tree_role_genus_division <- tree_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+pollinator_role_genus_division <- pollinator_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+plant_role_genus_division <- plant_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+length(unique(epi_role_genus_division$Genus))#293
+length(unique(tree_role_genus_division$Genus))#523
+length(unique(pollinator_role_genus_division$Genus))#60
+length(unique(plant_role_genus_division$Genus))#292
+
+#Supplementary Fig. 3
+epi_genus_counts <- epi_role_genus_division %>%
+  count(Genus)
+tree_genus_counts <- tree_role_genus_division %>%
+  count(Genus)
+
+epi_genus_frequency_distribution <- epi_genus_counts %>% count(n)
+tree_genus_frequency_distribution <- tree_genus_counts %>% count(n)
+#131/293=45%
+#300/523=57%
+
+#Supplementary Fig. 3a
+epi_genus_frequency_distribution_plot <- ggplot(epi_genus_frequency_distribution, aes(x = n, y = nn)) +
+    geom_bar(stat = "identity", fill = "#167153", alpha = 0.7) + 
+    labs(x = "Number of DATASETs", 
+         y = "Number of Epiphyte Genera") + 
+    theme_minimal() + 
+    theme(plot.title = element_text(size = 16, face = "bold"),  
+          axis.title = element_text(size = 14), 
+          axis.text = element_text(size = 12), 
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(), 
+          panel.border = element_rect(color = "black", fill = NA, size = 1),  
+          panel.background = element_blank(),  
+          axis.ticks = element_line(color = "black")) +  
+          scale_x_continuous(breaks = seq(0, 25, by = 1) )
+
+#Supplementary Fig. 3b
+tree_genus_frequency_distribution_plot <- ggplot(tree_genus_frequency_distribution, aes(x = n, y = nn)) +
+    geom_bar(stat = "identity", fill = "#167153", alpha = 0.7) +  
+    labs(x = "Number of DATASETs", 
+         y = "Number of Host Genera") +  
+    theme_minimal() +  
+    theme(plot.title = element_text(size = 16, face = "bold"), 
+          axis.title = element_text(size = 14), 
+          axis.text = element_text(size = 12),  
+          panel.grid.major = element_blank(),  
+          panel.grid.minor = element_blank(), 
+          panel.border = element_rect(color = "black", fill = NA, size = 1),  
+          panel.background = element_blank(),  
+          axis.ticks = element_line(color = "black")) +  
+  scale_x_continuous(breaks = seq(0, 16, by = 1)) 
+
+
+pollinator_genus_counts <- pollinator_role_genus_division %>%
+  count(Genus)
+plant_genus_counts <- plant_role_genus_division %>%
+  count(Genus)
+
+pollinator_genus_frequency_distribution <- pollinator_genus_counts %>% count(n)
+plant_genus_frequency_distribution <- plant_genus_counts %>% count(n)
+#19/60=32%
+#157/292=54%
+
+#Supplementary Fig. 3c
+pollinator_genus_frequency_distribution_plot <- ggplot(pollinator_genus_frequency_distribution, aes(x = n, y = nn)) +
+    geom_bar(stat = "identity", fill = "#762a83", alpha = 0.7) + 
+    labs(x = "Number of DATASETs", 
+         y = "Number of Pollinator Genera") +
+    theme_minimal() +  
+    theme(plot.title = element_text(size = 16, face = "bold"), 
+          axis.title = element_text(size = 14), 
+          axis.text = element_text(size = 12), 
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(), 
+          panel.border = element_rect(color = "black", fill = NA, size = 1),  
+          panel.background = element_blank(), 
+         axis.ticks = element_line(color = "black"))+ 
+ scale_x_continuous(breaks = seq(0, 21, by = 1)) 
+
+#Supplementary Fig. 3d
+plant_genus_frequency_distribution_plot <- ggplot(plant_genus_frequency_distribution, aes(x = n, y = nn)) +
+    geom_bar(stat = "identity", fill = "#762a83", alpha = 0.7) + 
+    labs(x = "Number of DATASETs",  
+         y = "Number of Plant Genera") + 
+    theme_minimal() +  # 使用简洁的主题
+    theme(plot.title = element_text(size = 16, face = "bold"), 
+          axis.title = element_text(size = 14), 
+          axis.text = element_text(size = 12), 
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(), 
+          panel.border = element_rect(color = "black", fill = NA, size = 1),  
+          panel.background = element_blank(),  
+          axis.ticks = element_line(color = "black")) +  
+  scale_x_continuous(breaks = seq(0, 23, by = 1)) 
+
+frequency_distribution_genus <- epi_genus_frequency_distribution_plot +tree_genus_frequency_distribution_plot +pollinator_genus_frequency_distribution_plot + plant_genus_frequency_distribution_plot+plot_layout(ncol = 2) 
+
+
+#FIG 4
+epi_genus_role_counts <- epi_role_genus_division %>%
+  group_by(Genus, roles) %>% summarise(Count = n()) %>% ungroup()
+tree_genus_role_counts <- tree_role_genus_division %>%
+  group_by(Genus, roles) %>% summarise(Count = n()) %>% ungroup()
+
+
+pollinator_genus_role_counts <- pollinator_role_genus_division %>%
+  group_by(Genus, roles) %>% summarise(Count = n()) %>% ungroup()
+plant_genus_role_counts <- plant_role_genus_division %>%
+  group_by(Genus, roles) %>% summarise(Count = n()) %>% ungroup()
+
+epi_Genus_counts <- as.data.frame(table(epi_genus_role_counts$Genus))
+tree_Genus_counts <- as.data.frame(table(tree_genus_role_counts$Genus))
+
+pollinator_Genus_counts <- as.data.frame(table(pollinator_genus_role_counts$Genus))
+plant_Genus_counts <- as.data.frame(table(plant_genus_role_counts$Genus))
+
+epi_Genus_counts_3 <- epi_Genus_counts %>%
+  dplyr::filter(Freq == 3)
+tree_Genus_counts_3 <- tree_Genus_counts %>%
+  dplyr::filter(Freq == 3)
+
+print(epi_Genus_counts_3)
+print(tree_Genus_counts_3)
+
+epi_Genus_freq_distribution <- as.data.frame(table(epi_Genus_counts$Freq))
+tree_Genus_freq_distribution <- as.data.frame(table(tree_Genus_counts$Freq))
+
+pollinator_Genus_freq_distribution <- as.data.frame(table(pollinator_Genus_counts$Freq))
+plant_Genus_freq_distribution <- as.data.frame(table(plant_Genus_counts$Freq))
+
+epi_Genus_freq_distribution;tree_Genus_freq_distribution
+pollinator_Genus_freq_distribution;plant_Genus_freq_distribution
+
+#27/(293-131)=17%
+#62/(523-300)=28%
+#11/(60-19)=27%
+#27/(292-175)=23%
+
+# FIG 4a
+epi_Genus_freq_distribution_plot <- ggplot(epi_Genus_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#167153") +
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") + 
+  labs(x = "Number of Roles",  
+       y = "Number of Epiphyte Genus") + 
+  theme_minimal() + 
+  theme(panel.grid = element_blank(), 
+        panel.border = element_rect(color = "black", fill = NA, size = 1), 
+        legend.position = "none", 
+        axis.text = element_text(size = 18), 
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black")) 
+
+# FIG 4b
+tree_Genus_freq_distribution_plot <- ggplot(tree_Genus_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#167153") + 
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") +
+  labs(x = "Number of Roles",  
+       y = "Number of Tree Genus") + 
+  theme_minimal() + 
+  theme(panel.grid = element_blank(), 
+        panel.border = element_rect(color = "black", fill = NA, size = 1),
+        legend.position = "none", 
+        axis.text = element_text(size = 18), 
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black"))
+
+# FIG 4c
+pollinator_Genus_freq_distribution_plot <- ggplot(pollinator_Genus_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#762a83") + 
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") + 
+  labs(x = "Number of Roles", 
+       y = "Number of Pollinator Genus") + 
+  theme_minimal() + 
+  theme(panel.grid = element_blank(), 
+        panel.border = element_rect(color = "black", fill = NA, size = 1),
+        legend.position = "none", 
+        axis.text = element_text(size = 18), 
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black"))  
+
+# FIG 4d
+plant_Genus_freq_distribution_plot <- ggplot(plant_Genus_freq_distribution, aes(x = Var1, y = Freq)) +
+  geom_bar(stat = "identity", fill = "#762a83") + 
+  geom_text(aes(label = Freq), vjust = -0.2, size = 6, color = "black") + 
+  labs(x = "Number of Roles", 
+       y = "Number of Plant Genus") + 
+  theme_minimal() + 
+  theme(panel.grid = element_blank(), 
+        panel.border = element_rect(color = "black", fill = NA, size = 1), 
+        legend.position = "none", 
+        axis.text = element_text(size = 18),  
+        axis.title = element_text(size = 20),
+        axis.ticks = element_line(color = "black")) 
+
+Genus_role_freq_distribution <- epi_Genus_freq_distribution_plot+tree_Genus_freq_distribution_plot+pollinator_Genus_freq_distribution_plot + plant_Genus_freq_distribution_plot+ plot_layout(ncol = 1) 
+
+Genus_role_freq_distribution
+
+# FIG 4e-h
+
+role_levels <- c(
+  "peripherals",
+  "connectors",
+  "module hubs",
+  "network hubs"
+)
+
+calculate_genus_roles <- function(data) {
+
+  role_summary <- data %>%
+    dplyr::filter(
+      !is.na(Genus),
+      !is.na(roles),
+      roles %in% role_levels
+    ) %>%
+    dplyr::distinct(Genus, roles) %>%
+    dplyr::group_by(Genus) %>%
+    dplyr::summarise(
+      NumRoles = n_distinct(roles),
+      RoleCombination = paste(sort(roles), collapse = " + "),
+      .groups = "drop"
+    )
+
+  role_frequency <- role_summary %>%
+    dplyr::count(NumRoles, name = "NumGenera") %>%
+    tidyr::complete(
+      NumRoles = 1:4,
+      fill = list(NumGenera = 0)
+    )
+
+  pairs <- t(combn(role_levels, 2))
+
+  role_pairs <- tibble(
+    Role1 = pairs[, 1],
+    Role2 = pairs[, 2]
+  ) %>%
+    rowwise() %>%
+    mutate(
+      Count = sum(vapply(
+        role_summary$RoleCombination,
+        function(x) {
+          roles_x <- strsplit(x, " \\+ ")[[1]]
+          all(c(Role1, Role2) %in% roles_x)
+        },
+        logical(1)
+      ))
+    ) %>%
+    ungroup()
+
+  list(
+    role_summary = role_summary,
+    role_frequency = role_frequency,
+    role_pairs = role_pairs
+  )
+}
+
+epi_result <- calculate_genus_roles(
+  epi_role_genus_division
+)
+
+tree_result <- calculate_genus_roles(
+  tree_role_genus_division
+)
+
+pollinator_result <- calculate_genus_roles(
+  pollinator_role_genus_division
+)
+
+plant_result <- calculate_genus_roles(
+  plant_role_genus_division
+)
+
+epi_role_pairs <- epi_result$role_pairs
+tree_role_pairs <- tree_result$role_pairs
+pollinator_role_pairs <- pollinator_result$role_pairs
+plant_role_pairs <- plant_result$role_pairs
+
+epi_role_pairs
+tree_role_pairs
+pollinator_role_pairs
+plant_role_pairs
+
+
+```
+
+
+## Figure 5 
+```{r}
+eh <- betaDiv_epiphytic_genus
+ph <- betaDiv_pollination_genus
+
+partition_specs <- list(
+  A = list(
+    total = "WN",
+    components = c("ST", "OS")
+  ),
+  B = list(
+    total = "ST",
+    components = c("ST.l", "ST.h", "ST.lh")
+  ),
+  C = list(
+    total = "WN",
+    components = c("WN.repl", "WN.rich")
+  ),
+  D = list(
+    total = "OS",
+    components = c("OS.repl", "OS.rich")
+  )
+)
+
+check_partition <- function(dat, total, components,
+                            system, tolerance = 1e-6) {
+
+  required <- c(total, components)
+
+  missing_cols <- setdiff(required, names(dat))
+
+  if (length(missing_cols) > 0) {
+    stop(
+      system, ": missing columns: ",
+      paste(missing_cols, collapse = ", ")
+    )
+  }
+
+  x <- as.matrix(dat[, required, drop = FALSE])
+
+  if (any(!is.finite(x))) {
+    stop(system, ": missing or non-finite values detected.")
+  }
+
+  error <- max(abs(
+    dat[[total]] -
+      rowSums(dat[, components, drop = FALSE])
+  ))
+
+  message(
+    system, " | ", total,
+    " | maximum partition error = ",
+    signif(error, 4)
+  )
+
+  if (error > tolerance) {
+    stop(
+      "Partition inconsistency in ", system,
+      ": ", total,
+      ". Check the beta-diversity calculation."
+    )
+  }
+}
+
+for (panel in names(partition_specs)) {
+
+  spec <- partition_specs[[panel]]
+
+  check_partition(
+    eh, spec$total, spec$components, "EH"
+  )
+
+  check_partition(
+    ph, spec$total, spec$components, "PH"
+  )
+}
+
+
+# Overall proportion =
+# sum(component across pairs) / sum(total across pairs)
+
+make_prop <- function(dat, total, components,
+                      system, panel) {
+
+  total_sum <- sum(dat[[total]])
+
+  if (!is.finite(total_sum) || total_sum <= 0) {
+    stop(
+      "The denominator is zero or invalid: ",
+      system, " / ", panel
+    )
+  }
+
+  tibble(
+    Panel = panel,
+    System = system,
+    Component = components,
+    Proportion = vapply(
+      components,
+      function(v) sum(dat[[v]]) / total_sum,
+      numeric(1)
+    )
+  )
+}
+
+plot_data <- bind_rows(
+  lapply(names(partition_specs), function(panel) {
+
+    spec <- partition_specs[[panel]]
+
+    bind_rows(
+      make_prop(
+        eh,
+        spec$total,
+        spec$components,
+        "EH",
+        panel
+      ),
+      make_prop(
+        ph,
+        spec$total,
+        spec$components,
+        "PH",
+        panel
+      )
+    )
+  })
+)
+
+# EH always comes before PH
+plot_data <- plot_data %>%
+  mutate(
+    System = factor(
+      System,
+      levels = c("EH", "PH")
+    ),
+    Panel = factor(
+      Panel,
+      levels = c("A", "B", "C", "D")
+    )
+  )
+
+# Check that all bar heights equal 100%
+check_sum <- plot_data %>%
+  group_by(Panel, System) %>%
+  summarise(
+    Total = sum(Proportion),
+    .groups = "drop"
+  )
+
+print(check_sum)
+
+stopifnot(
+  all(abs(check_sum$Total - 1) < 1e-6)
+)
+
+# View actual contributions
+print(plot_data, n = Inf)
+
+# Colorblind-friendly palette
+
+colors_A <- c(
+  "ST" = "#4477AA",
+  "OS" = "#EE9944"
+)
+
+colors_B <- c(
+  "ST.l"  = "#4477AA",
+  "ST.h"  = "#EE9944",
+  "ST.lh" = "#228877"
+)
+
+colors_C <- c(
+  "WN.repl" = "#228877",
+  "WN.rich" = "#EE9944"
+)
+
+colors_D <- c(
+  "OS.repl" = "#228877",
+  "OS.rich" = "#EE9944")
+
+
+theme_nc <- function() {
+
+  theme_classic(
+    base_size = 9,
+    base_family = "sans"
+  ) +
+
+    theme(
+      axis.line = element_line(
+        colour = "black",
+        linewidth = 0.45
+      ),
+
+      axis.ticks = element_line(
+        colour = "black",
+        linewidth = 0.4
+      ),
+
+      axis.ticks.length = unit(1.5, "mm"),
+
+      axis.text.x = element_text(
+        size = 8,
+        colour = "black"
+      ),
+
+      axis.text.y = element_text(
+        size = 8,
+        colour = "black"
+      ),
+
+      axis.title.y = element_text(
+        size = 9,
+        colour = "black",
+        margin = margin(r = 5)
+      ),
+
+      legend.position = "top",
+      legend.direction = "horizontal",
+      legend.justification = "left",
+
+      legend.text = element_text(
+        size = 7.5,
+        colour = "black"
+      ),
+
+      legend.key.size = unit(3.5, "mm"),
+
+      legend.spacing.x = unit(1, "mm"),
+
+      plot.title = element_text(
+        size = 9,
+        face = "bold",
+        colour = "black",
+        hjust = 0,
+        margin = margin(b = 5)
+      ),
+
+      panel.grid = element_blank(),
+
+      plot.margin = margin(
+        7, 7, 6, 7
+      )
+    )
+}
+
+
+plot_partition <- function(data,
+                           panel,
+                           colors,
+                           labels,
+                           title_text) {
+
+  df <- data %>%
+    filter(Panel == panel) %>%
+    mutate(
+      # First component placed at bottom
+      Component = factor(
+        Component,
+        levels = rev(names(colors))
+      ),
+
+      # Avoid labels on very small segments
+      Label = ifelse(
+        Proportion >= 0.05,
+        scales::percent(
+          Proportion,
+          accuracy = 1
+        ),
+        ""
+      )
+    )
+
+  ggplot(
+    df,
+    aes(
+      x = System,
+      y = Proportion,
+      fill = Component
+    )
+  ) +
+
+    geom_col(
+      width = 0.55,
+      colour = "white",
+      linewidth = 0.5
+    ) +
+
+    geom_text(
+      aes(label = Label),
+      position = position_stack(
+        vjust = 0.5
+      ),
+      colour = "white",
+      size = 2.7,
+      fontface = "bold",
+      show.legend = FALSE
+    ) +
+
+    scale_fill_manual(
+      values = colors,
+      breaks = names(colors),
+      labels = labels,
+      name = NULL,
+      drop = FALSE
+    ) +
+
+    scale_x_discrete(
+      limits = c("EH", "PH"),
+      labels = c(
+        "EH" = "Epiphyte–host",
+        "PH" = "Plant–hummingbird"
+      )
+    ) +
+
+    scale_y_continuous(
+      limits = c(0, 1),
+      breaks = seq(
+        0, 1, by = 0.2
+      ),
+      labels = scales::label_percent(
+        accuracy = 1
+      ),
+      expand = expansion(
+        mult = c(0, 0)
+      )
+    ) +
+
+    labs(
+      x = NULL,
+      y = "Relative contribution (%)",
+      title = title_text
+    ) +
+
+    guides(
+      fill = guide_legend(
+        nrow = 1,
+        byrow = TRUE,
+        override.aes = list(
+          colour = NA
+        )
+      )
+    ) +
+
+    theme_nc()
+}
+
+# A. ST and OS contributions to WN
+pA <- plot_partition(
+  data = plot_data,
+  panel = "A",
+  colors = colors_A,
+  labels = c(
+    "Species turnover",
+    "Interaction rewiring"
+  ),
+  title_text = ""
+)
+
+# B. Lower, higher and joint species turnover
+pB <- plot_partition(
+  data = plot_data,
+  panel = "B",
+  colors = colors_B,
+  labels = c(
+    "ST.l",
+    "ST.h",
+    "ST.lh"
+  ),
+  title_text = ""
+)
+
+# C. Replacement and richness differences in WN
+pC <- plot_partition(
+  data = plot_data,
+  panel = "C",
+  colors = colors_C,
+  labels = c(
+    "Replacement",
+    "Richness difference"
+  ),
+  title_text = ""
+)
+
+# D. Replacement and richness differences in OS
+pD <- plot_partition(
+  data = plot_data,
+  panel = "D",
+  colors = colors_D,
+  labels = c(
+    "Replacement",
+    "Richness difference"
+  ),
+  title_text = ""
+)
+
+
+# Layout:
+# A | B
+# C | D
+
+final_plot <- (
+  (pA | pB) /
+  (pC | pD)
+) +
+  plot_annotation(
+    tag_levels = "A"
+  ) &
+  theme(
+    plot.tag = element_text(
+      face = "bold",
+      size = 11,
+      colour = "black"
+    ),
+    plot.tag.position = c(0, 1)
+  )
+
+# Display
+print(final_plot)
+```
+
+## Figure 6 
+```{r}
+betaDiv_epiphytic_genus_merge <- betaDiv_epiphytic_genus %>%
+  dplyr::left_join(
+    betaDiv_epiphytic_distance,
+    by = c("i", "j")
+  )
+
+betaDiv_pollination_genus_merge <- betaDiv_pollination_genus %>%
+  mutate(
+    site1 = pmin(as.character(i), as.character(j)),
+    site2 = pmax(as.character(i), as.character(j))
+  ) %>%
+  left_join(
+    betaDiv_pollination_distance %>%
+      mutate(
+        site1 = pmin(as.character(i), as.character(j)),
+        site2 = pmax(as.character(i), as.character(j))
+      ) %>%
+      dplyr::select(-i, -j),
+    by = c("site1", "site2"),
+    relationship = "one-to-one"
+  ) %>%
+  dplyr::select(-site1, -site2)
+
+betaDiv_distance_genus_combined <-  bind_rows(
+  betaDiv_epiphytic_genus_merge %>%
+    mutate(Type = "Epiphyte-Host"),
+
+  betaDiv_pollination_genus_merge %>%
+    mutate(Type = "Plant-Hummingbird")
+)
+
+# FIG 6. beta curve
+betaDiv_WN_point_genus <- ggplot(data = betaDiv_distance_genus_combined, aes(x = distance,y = WN, color = Type)) +
+  geom_point(alpha = 0.1)+
+  geom_smooth(method = "lm", se = TRUE, formula = y ~ log(x)) + 
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) + 
+  scale_color_manual(
+    values = c("Epiphyte-Host" = "#167153", 
+               "Plant-Hummingbird" = "#762a83"))+
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "none",   
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black"))
+
+betaDiv_OS_point_genus <- ggplot(data = betaDiv_distance_genus_combined, aes(x = distance,y = OS, color = Type)) +
+  geom_point(alpha = 0.1)+
+  geom_smooth(method = "lm", se = TRUE, formula = y ~ log(x)) +  
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) + 
+  scale_color_manual(
+    values = c("Epiphyte-Host" = "#167153", 
+               "Plant-Hummingbird" = "#762a83"))+
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "none",   
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black"))
+
+betaDiv_ST_point_genus <- ggplot(data = betaDiv_distance_genus_combined, aes(x = distance,y = ST, color = Type)) +
+  geom_point(alpha = 0.1)+
+  geom_smooth(method = "lm", se = TRUE, formula = y ~ log(x)) + 
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) + 
+  scale_color_manual(
+    values = c("Epiphyte-Host" = "#167153", 
+               "Plant-Hummingbird" = "#762a83"))+
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "none",   
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black"))
+
+#combined
+betaDiv_combined_point_genus <-betaDiv_WN_point_genus +betaDiv_ST_point_genus  + betaDiv_OS_point_genus +
+  plot_layout(ncol = 3)
+betaDiv_combined_point_genus
+
+#WN
+threshold_results <- betaDiv_distance_genus_combined %>%
+  group_by(Type) %>%
+  nest() %>%
+  mutate(
+    model = map(data, ~ lm(WN ~ log(distance), data = .x)),
+    pred_data = map(data, ~ {
+      dist_range <- seq(min(.x$distance), max(.x$distance), length.out = 500)
+      tibble(distance = dist_range)
+    }),
+    pred = map2(model, pred_data, ~ {
+      newdata <- .y
+      newdata$WN_pred <- predict(.x, newdata)
+      slope_coef <- coef(.x)[2] 
+      newdata$slope <- slope_coef / newdata$distance
+      newdata
+    })
+  ) %>%
+  unnest(pred)
+
+WN_threshold_results <-threshold_results %>%
+  group_by(Type) %>%
+  filter(abs(slope) < 0.00001) %>%
+  arrange(distance) %>%
+  slice(1) %>%
+  dplyr::select(Type, distance, WN_pred, slope)  
+
+#ST
+threshold_results <- betaDiv_distance_genus_combined %>%
+  group_by(Type) %>%
+  nest() %>%
+  mutate(
+    model = map(data, ~ lm(ST ~ log(distance), data = .x)),
+    pred_data = map(data, ~ {
+      dist_range <- seq(min(.x$distance), max(.x$distance), length.out = 500)
+      tibble(distance = dist_range)
+    }),
+    pred = map2(model, pred_data, ~ {
+      newdata <- .y
+      newdata$ST_pred <- predict(.x, newdata)
+      slope_coef <- coef(.x)[2] 
+      newdata$slope <- slope_coef / newdata$distance
+      newdata
+    })
+  ) %>%
+  unnest(pred)
+
+ST_threshold_results <- threshold_results %>%
+  group_by(Type) %>%
+  filter(abs(slope) < 0.00001) %>%
+  arrange(distance) %>%
+  slice(1) %>%
+  dplyr::select(Type, distance, ST_pred, slope)  
+
+#OS
+threshold_results <- betaDiv_distance_genus_combined %>%
+  group_by(Type) %>%
+  nest() %>%
+  mutate(
+    model = map(data, ~ lm(OS ~ log(distance), data = .x)),
+    pred_data = map(data, ~ {
+      dist_range <- seq(min(.x$distance), max(.x$distance), length.out = 500)
+      tibble(distance = dist_range)
+    }),
+    pred = map2(model, pred_data, ~ {
+      newdata <- .y
+      newdata$OS_pred <- predict(.x, newdata)
+      slope_coef <- coef(.x)[2] 
+      newdata$slope <- slope_coef / newdata$distance
+      newdata
+    })
+  ) %>%
+  unnest(pred)
+
+OS_threshold_results <- threshold_results %>%
+  group_by(Type) %>%
+  filter(abs(slope) < 0.00001) %>%
+  arrange(distance) %>%
+  slice(1) %>%
+  dplyr::select(Type, distance, OS_pred, slope)  
+
+```
+## Table 1 and Supplementary Fig. 1
+```{r}
+epiphytic_network_metrics_filter <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+hummingbird_network_metrics_filter <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+# Table 1.
+
+lm_epiphytic_loca_wNODF <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_modularity <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_H2 <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+
+summary(lm_epiphytic_loca_wNODF)
+summary(lm_epiphytic_loca_modularity)
+summary(lm_epiphytic_loca_H2)
+
+vif(lm_epiphytic_loca_wNODF)  # VIF < 10 
+
+lm.beta(lm_epiphytic_loca_wNODF)#bio4 bio15(+)
+lm.beta(lm_epiphytic_loca_modularity)#bio4 bio15(-)
+lm.beta(lm_epiphytic_loca_H2)#bio4 bio15(-)
+
+
+lm_hummingbird_loca_wNODF <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_modularity <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_H2 <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+
+summary(lm_hummingbird_loca_wNODF)#bio12
+summary(lm_hummingbird_loca_modularity)#bio1,bio12
+summary(lm_hummingbird_loca_H2)#bio12
+
+vif(lm_hummingbird_loca_wNODF)  # VIF < 10 
+
+lm.beta(lm_hummingbird_loca_wNODF)# bio1(+) bio12(-)
+lm.beta(lm_hummingbird_loca_modularity)#bio1(-) bio12(+)
+lm.beta(lm_hummingbird_loca_H2)#bio1(-) bio12(+)
+
+models <- list(
+  "Latitude ~ wNODF",
+  "Latitude ~ modularity",
+  "Latitude ~ H2",
+  "Longitude ~ wNODF",
+  "Longitude ~ modularity",
+  "Longitude ~ H2",
+  "Altitude ~ wNODF",
+  "Altitude ~ modularity",
+  "Altitude ~ H2"
+)
+
+epi_results <- lapply(models, function(formula) {
+  model <- lm(as.formula(formula), data = epiphytic_network_data_filter)
+  model_summary <- summary(model)
+  p_value <- model_summary$coefficients[2, 4]  
+  r_squared <- model_summary$r.squared 
+  return(c(P_Value = p_value, R_Squared = r_squared))
+})
+
+pol_results <- lapply(models, function(formula) {
+  model <- lm(as.formula(formula), data = hummingbird_network_data_filter)
+  model_summary <- summary(model)
+  p_value <- model_summary$coefficients[2, 4] 
+  r_squared <- model_summary$r.squared 
+  return(c(P_Value = p_value, R_Squared = r_squared))
+})
+
+epiphytic_location_metrics_filter <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity,Latitude,Longitude,Altitude, Type)
+
+hummingbird_location_metrics_filter <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Latitude,Longitude,Altitude, Type)
+
+epiphytic_pollination_site_metrics_species <- rbind(epiphytic_location_metrics_filter,hummingbird_location_metrics_filter)
+
+model_site_wNODF <- epiphytic_pollination_site_metrics_species %>%
+  group_by(Type) %>%
+  group_modify(~ broom::tidy(lm(wNODF~Latitude+Longitude+Altitude, data = .x)))
+model_site_modularity <- epiphytic_pollination_site_metrics_species %>%
+  group_by(Type) %>%
+  group_modify(~ broom::tidy(lm(modularity~Latitude+Longitude+Altitude, data = .x)))
+model_site_H2 <- epiphytic_pollination_site_metrics_species %>%
+  group_by(Type) %>%
+  group_modify(~ broom::tidy(lm(H2~Latitude+Longitude+Altitude, data = .x)))
+
+model_site_wNODF;model_site_modularity;model_site_H2
+
+#Supplementary Fig. 1
+col <- c( "#167153","#762a83")
+
+epi_pol_pointplot_wNODF_species_Latitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = wNODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) + 
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Latitude",
+       y = "wNODF") +  
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),  # 标题样式
+    axis.title = element_text(size = 14),
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "",  
+    panel.grid = element_blank(), 
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank()  
+  )
+
+epi_pol_pointplot_wNODF_species_Longitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = wNODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +  
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) + 
+  labs(x = "Longitude",
+       y = "wNODF") +  
+  theme_minimal() +
+  scale_color_manual(values = col) +  
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14), 
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "",  
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank()  
+  )
+
+epi_pol_pointplot_wNODF_species_Altitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = wNODF, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) + 
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Elevation",
+       y = "wNODF") + 
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14), 
+    axis.text = element_text(size = 12), 
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "", 
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank() 
+  )
+
+epi_pol_pointplot_modularity_species_Latitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +  
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Latitude",
+       y = "Q") +  
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14),
+    axis.text = element_text(size = 12), 
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "",  
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),
+    panel.background = element_blank() 
+  )
+
+epi_pol_pointplot_modularity_species_Longitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +  
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) + 
+  labs(x = "Longitude",
+       y = "Q") + 
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14), 
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"),
+    legend.position = "",  
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  
+    panel.background = element_blank() 
+  )
+
+epi_pol_pointplot_modularity_species_Altitude  <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = modularity, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) + 
+  labs(x = "Elevation",
+       y = "Q") + 
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),  
+    axis.title = element_text(size = 14), 
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "",  
+    panel.grid = element_blank(), 
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank() 
+  )
+
+epi_pol_pointplot_H2_species_Latitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Latitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) + 
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Latitude",
+       y = "H2") +  
+  theme_minimal() +
+  scale_color_manual(values = col) +  
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14),  
+    axis.text = element_text(size = 12), 
+    axis.ticks = element_line(color = "black"), 
+    legend.title = element_text(size = 12),  
+    legend.text = element_text(size = 10),  
+    legend.position = "",  
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank() 
+  )+
+    scale_y_continuous(
+        breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+        labels = c("0", "0.25", "0.50", "0.75","1.00")
+    ) +
+    coord_cartesian(ylim = c(0, 1))
+
+epi_pol_pointplot_H2_species_Longitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Longitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) +  
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Longitude",
+       y = "H2") +  
+  theme_minimal() +
+  scale_color_manual(values = col) + 
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),  
+    axis.title = element_text(size = 14),  
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"), 
+    legend.position = "",  
+    panel.grid = element_blank(), 
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank() 
+  )+
+    scale_y_continuous(
+        breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+        labels = c("0", "0.25", "0.50", "0.75","1.00")
+    ) +
+    coord_cartesian(ylim = c(0, 1))
+
+epi_pol_pointplot_H2_species_Altitude <- ggplot(epiphytic_pollination_site_metrics_species, aes(x = Altitude, y = H2, color = Type)) +
+  geom_point(alpha = 0.5, size = 3) + 
+  geom_smooth(aes(group = Type), method = "lm", se = FALSE, linetype = "solid", formula = y ~ x) +  
+  labs(x = "Elevation",
+       y = "H2") +  
+  theme_minimal() +
+  scale_color_manual(values = col) +  
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14),  
+    axis.text = element_text(size = 12),  
+    axis.ticks = element_line(color = "black"),  
+    legend.position = "", 
+    panel.grid = element_blank(),  
+    panel.border = element_rect(colour = "black", fill = NA, size = 1), 
+    panel.background = element_blank()  
+  )+
+    scale_y_continuous(
+        breaks = c(0, 0.25, 0.50, 0.75,1.00), 
+        labels = c("0", "0.25", "0.50", "0.75","1.00")
+    ) +
+    coord_cartesian(ylim = c(0, 1))
+
+epi_pol_pointplot_species_location <- 
+  epi_pol_pointplot_wNODF_species_Latitude+
+  epi_pol_pointplot_wNODF_species_Longitude+
+  epi_pol_pointplot_wNODF_species_Altitude+
+  epi_pol_pointplot_modularity_species_Latitude+
+  epi_pol_pointplot_modularity_species_Longitude+
+  epi_pol_pointplot_modularity_species_Altitude+
+  epi_pol_pointplot_H2_species_Latitude+
+  epi_pol_pointplot_H2_species_Longitude+
+  epi_pol_pointplot_H2_species_Altitude +plot_layout(ncol = 3) 
+
+epi_pol_pointplot_species_location
+```
+
+
+## Table 2 
+```{r}
+#P-H network
+standardize_dist <- function(d) {
+  m <- as.matrix(d)
+
+  values <- as.vector(as.dist(m))
+  mu <- mean(values)
+  sigma <- sd(values)
+
+  if (!is.finite(sigma) || sigma == 0) {
+    stop("cant standardize")
+  }
+
+  z <- (m - mu) / sigma
+  diag(z) <- 0
+
+  as.dist(z)
+}
+
+Z_WN_ph  <- standardize_dist(D_WN_ph)
+Z_ST_ph  <- standardize_dist(D_ST_ph)
+Z_OS_ph  <- standardize_dist(D_OS_ph)
+Z_WN.repl_ph  <- standardize_dist(D_WN.repl_ph)
+Z_OS.repl_ph  <- standardize_dist(D_OS.repl_ph)
+
+Z_geo_ph   <- standardize_dist(D_geo_ph)
+Z_bio1_ph  <- standardize_dist(D_bio1_ph)
+Z_bio4_ph  <- standardize_dist(D_bio4_ph)
+Z_bio12_ph <- standardize_dist(D_bio12_ph)
+Z_bio15_ph <- standardize_dist(D_bio15_ph)
+
+Z_WN_eh    <- standardize_dist(D_WN_eh)
+Z_ST_eh    <- standardize_dist(D_ST_eh)
+Z_OS_eh    <- standardize_dist(D_OS_eh)
+Z_WN.repl_eh  <- standardize_dist(D_WN.repl_eh)
+Z_OS.repl_eh  <- standardize_dist(D_OS.repl_eh)
+
+Z_geo_eh   <- standardize_dist(D_geo_eh)
+Z_bio1_eh  <- standardize_dist(D_bio1_eh)
+Z_bio4_eh  <- standardize_dist(D_bio4_eh)
+Z_bio12_eh <- standardize_dist(D_bio12_eh)
+Z_bio15_eh <- standardize_dist(D_bio15_eh)
+
+set.seed(123)
+
+m_std_WN_ph <- ecodist::MRM(
+  Z_WN_ph ~ Z_geo_ph + Z_bio1_ph + Z_bio4_ph +
+    Z_bio12_ph + Z_bio15_ph,
+  nperm = 9999)
+
+m_std_ST_ph <- ecodist::MRM(
+  Z_ST_ph ~ Z_geo_ph + Z_bio1_ph + Z_bio4_ph +
+    Z_bio12_ph + Z_bio15_ph,
+  nperm = 9999)
+
+m_std_OS_ph <- ecodist::MRM(
+  Z_OS_ph ~ Z_geo_ph + Z_bio1_ph + Z_bio4_ph +
+    Z_bio12_ph + Z_bio15_ph,
+  nperm = 9999)
+
+m_std_WN.repl_ph <- ecodist::MRM(
+  Z_WN.repl_ph ~ Z_geo_ph + Z_bio1_ph + Z_bio4_ph +
+    Z_bio12_ph + Z_bio15_ph,
+  nperm = 9999)
+
+m_std_OS.repl_ph <- ecodist::MRM(
+  Z_OS.repl_ph ~ Z_geo_ph + Z_bio1_ph + Z_bio4_ph +
+    Z_bio12_ph + Z_bio15_ph,
+  nperm = 9999)
+
+set.seed(123)
+
+m_std_WN_eh <- ecodist::MRM(
+  Z_WN_eh ~ Z_geo_eh + Z_bio1_eh + Z_bio4_eh +
+    Z_bio12_eh + Z_bio15_eh,
+  nperm = 9999)
+
+m_std_ST_eh <- ecodist::MRM(
+  Z_ST_eh ~ Z_geo_eh + Z_bio1_eh + Z_bio4_eh +
+    Z_bio12_eh + Z_bio15_eh,
+  nperm = 9999)
+
+m_std_OS_eh <- ecodist::MRM(
+  Z_OS_eh ~ Z_geo_eh + Z_bio1_eh + Z_bio4_eh +
+    Z_bio12_eh + Z_bio15_eh,
+  nperm = 9999)
+
+m_std_WN.repl_eh <- ecodist::MRM(
+  Z_WN.repl_eh ~ Z_geo_eh + Z_bio1_eh + Z_bio4_eh +
+    Z_bio12_eh + Z_bio15_eh,
+  nperm = 9999)
+
+m_std_OS.repl_eh <- ecodist::MRM(
+  Z_OS.repl_eh ~ Z_geo_eh + Z_bio1_eh + Z_bio4_eh +
+    Z_bio12_eh + Z_bio15_eh,
+  nperm = 9999)
+
+models <- list(
+  PH_WN = m_std_WN_ph,
+  PH_ST = m_std_ST_ph,
+  PH_OS = m_std_OS_ph,
+  EH_WN = m_std_WN_eh,
+  EH_ST = m_std_ST_eh,
+  EH_OS = m_std_OS_eh
+)
+
+extract_mrm <- function(model, model_name) {
+
+  coefs <- as.data.frame(model$coef)
+
+  data.frame(
+    Model = model_name,
+    Variable = rownames(coefs),
+    Beta = as.numeric(coefs[[1]]),
+    P = as.numeric(coefs[[2]]),
+    R2 = as.numeric(model$r.squared["R2"]),
+    Model_P = as.numeric(model$r.squared["pval"]),
+    row.names = NULL
+  )
+}
+
+results_long <- bind_rows(
+  lapply(names(models), function(x) {
+    extract_mrm(models[[x]], x)
+  })
+)
+
+results_long <- results_long %>%
+  filter(Variable != "Int") %>%
+  mutate(
+    Variable = dplyr::recode(
+      Variable,
+      "Z_geo_ph" = "Geographic distance",
+      "Z_bio1_ph" = "Difference in AMT",
+      "Z_bio4_ph" = "Difference in TS",
+      "Z_bio12_ph" = "Difference in AP",
+      "Z_bio15_ph" = "Difference in PS",
+      "Z_geo_eh" = "Geographic distance",
+      "Z_bio1_eh" = "Difference in AMT",
+      "Z_bio4_eh" = "Difference in TS",
+      "Z_bio12_eh" = "Difference in AP",
+      "Z_bio15_eh" = "Difference in PS"
+    )
+  )
+
+format_result <- function(beta, p) {
+  stars <- ifelse(
+    p < 0.001, "***",
+    ifelse(p < 0.01, "**",
+           ifelse(p < 0.05, "*", ""))
+  )
+
+  paste0(sprintf("%.3f", beta), stars)
+}
+
+results_long <- results_long %>%
+  mutate(
+    Beta_P = format_result(Beta, P)
+  )
+
+results_wide <- results_long %>%
+  dplyr::select(Model, Variable, Beta_P) %>%
+  tidyr::pivot_wider(
+    names_from = Model,
+    values_from = Beta_P
+  )
+
+results_wide <- results_wide %>%
+  mutate(
+    Variable = factor(
+      Variable,
+      levels = c(
+        "Geographic distance",
+        "Difference in AMT",
+        "Difference in TS",
+        "Difference in AP",
+        "Difference in PS"
+      )
+    )
+  ) %>%
+  arrange(Variable)
+
+print(results_wide, width = Inf)
+
+```
+
+## Supplementary Fig.4 
+
+```{r}
+# combine data
+beta_epiphytic_genus_merge <- beta_epiphytic_genus %>%
+  dplyr::left_join(
+    betaDiv_epiphytic_distance,
+    by = c("i", "j")
+  )
+
+beta_pollination_genus_merge <- beta_pollination_genus %>%
+  mutate(
+    site1 = pmin(as.character(i), as.character(j)),
+    site2 = pmax(as.character(i), as.character(j))
+  ) %>%
+  left_join(
+    betaDiv_pollination_distance %>%
+      mutate(
+        site1 = pmin(as.character(i), as.character(j)),
+        site2 = pmax(as.character(i), as.character(j))
+      ) %>%
+      dplyr::select(-i, -j),
+    by = c("site1", "site2"),
+    relationship = "one-to-one"
+  ) %>%
+  dplyr::select(-site1, -site2)
+
+names(beta_epiphytic_genus_merge)
+names(beta_pollination_genus_merge)
+
+
+#calculate mean value
+
+calc_beta_mean <- function(data, bray, sor, sim, sne, group) {
+  data.frame(
+    Group = group,
+    Bray = mean(data[[bray]], na.rm = TRUE),
+    Sor  = mean(data[[sor]], na.rm = TRUE),
+    Sim  = mean(data[[sim]], na.rm = TRUE),
+    Sne  = mean(data[[sne]], na.rm = TRUE)
+  )
+}
+
+beta_mean_summary <- bind_rows(
+  calc_beta_mean(
+    beta_epiphytic_genus_merge,
+    "bray_hosts_dist", "beta_host.sor",
+    "beta_host.sim", "beta_host.sne", "Host"
+  ),
+  calc_beta_mean(
+    beta_epiphytic_genus_merge,
+    "bray_epiphytes_dist", "beta_epiphyte.sor",
+    "beta_epiphyte.sim", "beta_epiphyte.sne", "Epiphyte"
+  ),
+  calc_beta_mean(
+    beta_pollination_genus_merge,
+    "bray_plants_dist", "beta_plant.sor",
+    "beta_plant.sim", "beta_plant.sne", "Plant"
+  ),
+  calc_beta_mean(
+    beta_pollination_genus_merge,
+    "bray_animals_dist", "beta_animal.sor",
+    "beta_animal.sim", "beta_animal.sne", "Hummingbird"
+  )
+)
+
+beta_mean_summary <- beta_mean_summary %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+
+print(beta_mean_summary)
+
+#Supplementary Fig.4 
+epiphytic_betaDiv_bray_dist_curve_genus <- ggplot(data = beta_epiphytic_genus_merge, aes(x = distance)) +
+  geom_smooth(aes(y = bray_hosts_dist),method = "loess", se = FALSE, linetype = "solid", color ="#0074b3", size = 1.5)+
+  geom_smooth(aes(y = bray_epiphytes_dist), method = "loess", se = FALSE, linetype = "solid", color ="#ea9c9d", size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "bray_dist", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")
+  )+
+  scale_x_continuous(limits = c(0, 8000)) 
+
+pollination_betaDiv_bray_dist_curve_genus <- ggplot(data = beta_pollination_genus_merge, aes(x = distance)) +
+  geom_smooth(aes(y = bray_plants_dist),method = "loess", se = FALSE, linetype = "solid", color ="#0074b3", size = 1.5)+
+  geom_smooth(aes(y = bray_animals_dist), method = "loess", se = FALSE, linetype = "solid", color ="#ea9c9d", size = 1.5) +
+  geom_vline(xintercept = 2000, linetype = "dashed", color = "black", size = 1.2) +     
+  labs(y = "bray_dist", x = "Distance(km)") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, size = 1),
+    legend.position = "right",    
+    axis.text = element_text(size = 12),
+    strip.text = element_text(size = 14, face = "bold"),
+    axis.ticks = element_line(color = "black")
+  )+
+  scale_x_continuous(limits = c(0, 8000)) 
+
+#combined
+betaDiv_combined_dist_curve_genus <-epiphytic_betaDiv_bray_dist_curve_genus+pollination_betaDiv_bray_dist_curve_genus+
+  plot_layout(ncol = 2)
+betaDiv_combined_dist_curve_genus
+
+
+#divide genus dissimilarity
+names(beta_epiphytic_genus_merge)
+names(beta_pollination_genus_merge)
+
+poll <- dplyr::select(beta_pollination_genus_merge,
+              beta_plant.sim, beta_plant.sne,
+              beta_animal.sim, beta_animal.sne)
+
+epi <- dplyr::select(beta_epiphytic_genus_merge,
+             beta_epiphyte.sim, beta_epiphyte.sne,  beta_host.sim, beta_host.sne)
+
+# 分别转长格式
+poll_long <- poll %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = c("Group", "Beta"),
+    names_pattern = "beta_(animal|plant)\\.(sim|sne)",
+    values_to = "value"
+  ) %>%
+  mutate(Type = "pollination")
+
+epi_long <- epi %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = c("Group", "Beta"),
+    names_pattern = "beta_(epiphyte|host)\\.(sne|sim)",
+    values_to = "value"
+  ) %>%
+  mutate(Type = "epiphytic")
+
+beta_long <- bind_rows(epi_long,poll_long) %>%
+  mutate(
+    Type  = factor(Type,  levels = c("epiphytic","pollination")),
+    Group = factor(Group, levels = c( "epiphyte", "host", "animal","plant")),
+    Beta  = factor(Beta,  levels = c("sne", "sim"))
+  ) %>%
+  dplyr::select(Type, Group, Beta, value)
+
+beta_mean <- beta_long %>%
+  group_by(Type, Group, Beta) %>%
+  summarise(
+    mean_value = mean(value, na.rm = TRUE),
+    sd_value   = sd(value,   na.rm = TRUE),
+    n          = sum(!is.na(value)),
+    .groups    = "drop"
+  )
+
+beta_mean
+
+#plot boxplot
+
+# 调整组别顺序和标签
+beta_plot_data <- beta_long %>%
+  mutate(
+    Group = factor(
+      Group,
+      levels = c("epiphyte", "host", "animal", "plant"),
+      labels = c(
+        "Epiphytes",
+        "Hosts",
+        "Hummingbirds",
+        "Plants"
+      )
+    ),
+    Beta = factor(
+      Beta,
+      levels = c("sne", "sim"),
+      labels = c(
+        "Nestedness-resultant",
+        "Turnover"
+      )
+    )
+  )
+
+# 绘制两个独立面板
+beta_genus <- ggplot(
+  beta_plot_data,
+  aes(x = Group, y = value, fill = Beta)
+) +
+  geom_boxplot(
+    width = 0.55,
+    linewidth = 0.45,
+    colour = "grey25",
+    outlier.shape = NA
+  ) +
+  facet_wrap(
+    ~ Beta,
+    ncol = 2,
+    scales = "free_y"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Nestedness-resultant" = "#F39B7F",
+      "Turnover" = "#00A087"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = "Community dissimilarity"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(
+    panel.border = element_rect(
+      colour = "black",
+      fill = NA,
+      linewidth = 0.4
+    ),
+    axis.line = element_blank(),
+    axis.text.x = element_text(
+      size = 9,
+      colour = "black",
+      angle = 25,
+      hjust = 1
+    ),
+    axis.text.y = element_text(
+      size = 9,
+      colour = "black"
+    ),
+    axis.title.y = element_text(
+      size = 11
+    ),
+    strip.background = element_blank(),
+    strip.text = element_text(
+      size = 11,
+      face = "bold"
+    ),
+    legend.position = "none",
+    panel.spacing = grid::unit(5, "mm")
+  )
+
+print(beta_genus)
+
+
+```
+
+## Supplementary Fig.5 
+
+```{r}
+
+epi_role_genus_division <- epi_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+tree_role_genus_division <- tree_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+pollinator_role_genus_division <- pollinator_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+
+plant_role_genus_division <- plant_role_genus_division %>%
+  dplyr::filter(!is.na(roles))
+head(epi_role_genus_division)
+
+length(unique(epi_role_genus_division$Genus))#293
+length(unique(tree_role_genus_division$Genus))#523
+length(unique(plant_role_genus_division$Genus))#292
+length(unique(pollinator_role_genus_division$Genus))#60
+
+names(epi_role_genus_division)
+result_network_hubs_epi <- subset(epi_role_genus_division, 
+                 roles %in% c("network hubs"))
+
+result_module_hubs_epi <- subset(epi_role_genus_division, 
+                 roles %in% c("module hubs"))
+unique(result_network_hubs_epi$Genus)
+unique(result_module_hubs_epi$Genus)
+
+result_network_hubs_tree <- subset(tree_role_genus_division, 
+                 roles %in% c("network hubs"))
+
+result_module_hubs_tree <- subset(tree_role_genus_division, 
+                 roles %in% c("module hubs"))
+unique(result_network_hubs_tree$Genus)
+unique(result_module_hubs_tree$Genus)
+
+table(epi_role_genus_division$roles)
+# connectors  module hubs  network hubs  peripherals 
+#        2           40            2        1020 
+table(tree_role_genus_division$roles)
+# connectors  module hubs network hubs  peripherals 
+#        6            89            1          1019 
+table(plant_role_genus_division$roles)
+# connectors  module hubs  peripherals 
+#        1            41          787 
+table(pollinator_role_genus_division$roles)
+# connectors  module hubs  peripherals 
+#        2         12             257
+
+#total hummingbird_network
+#C_threshold (95%): 0.7327604 
+#Z_threshold (95%): 1.225464 
+#higher(hummingbird)
+#C_threshold (95%): 0.7334068 
+#Z_threshold (95%): 1.228585 
+#lower(plant)
+#C_threshold (95%): 0.7357481 
+#Z_threshold (95%): 1.787807
+
+#total epiphytic_network
+#C_threshold (95%): 0.7810313  
+#Z_threshold (95%): 2.224015
+#higher(epiphyte)
+#C_threshold (95%): 0.7760689
+#Z_threshold (95%): 2.326403
+#lower(host)
+#C_threshold (95%): 0.7751686
+#Z_threshold (95%): 1.529162
+
+# Supplementary Fig 5
+
+color_mapping <- setNames( c("#4D4D4D", "#2C7BB6", "#D7191C", "#FDBF6F"), c("peripherals",  "connectors",   "network hubs", "module hubs"))
+
+tree_role_genus_division_plot <- ggplot(tree_role_genus_division, aes(x = tree.c, y = tree.z, color = roles)) +
+  geom_point(size = 1.5, alpha = 0.6) + 
+  geom_hline(yintercept = 1.53, linetype = "dashed", color = "gray") +
+  geom_vline(xintercept = 0.78, linetype = "dashed", color = "gray") + 
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") + 
+  theme_minimal() + 
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA), 
+    legend.position = "none" 
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) + 
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping) 
+
+tree_role_genus_division_plot
+
+epi_role_genus_division_plot <- ggplot(epi_role_genus_division, aes(x = epi.c, y = epi.z, color = roles)) +
+  geom_point(size = 1.5, alpha = 0.6) + 
+  geom_hline(yintercept = 2.33, linetype = "dashed", color = "gray") + 
+  geom_vline(xintercept = 0.78, linetype = "dashed", color = "gray") + 
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA)  +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") + 
+  theme_minimal() + 
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA), 
+    legend.position = "none" 
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) + 
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping) 
+
+epi_role_genus_division_plot 
+
+plant_role_genus_division_plot <- ggplot(plant_role_genus_division, aes(x = plant.c, y = plant.z, color = roles)) +
+  geom_point(size = 1.5, alpha = 0.6) +
+  geom_hline(yintercept = 1.79, linetype = "dashed", color = "gray") + 
+  geom_vline(xintercept = 0.74, linetype = "dashed", color = "gray") +
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA) +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") + 
+  theme_minimal() + 
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA), 
+    legend.position = "none" 
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) + 
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping) 
+
+plant_role_genus_division_plot
+
+pollinator_role_genus_division_plot <- ggplot(pollinator_role_genus_division, aes(x = pollinator.c, y = pollinator.z, color = roles)) +
+  geom_point(size = 1.5, alpha = 0.6) + 
+  geom_hline(yintercept = 1.23, linetype = "dashed", color = "gray") + 
+  geom_vline(xintercept = 0.73, linetype = "dashed", color = "gray") + 
+  geom_rect(aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = NA)  +
+  labs( x = "Among-module connectivity (C)", y = "Within-module connectivity (Z)") + 
+  theme_minimal() + 
+  theme(
+    axis.title.y = element_text(angle = 90, vjust = 0.5), 
+    axis.ticks = element_line(color = "black"),
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(colour = "black", fill=NA), 
+    legend.position = "none" 
+  ) +
+  scale_x_continuous(breaks = seq(0, 1.2, by = 0.2)) + 
+  scale_y_continuous(breaks = seq(-2, 10, by = 1)) +
+  scale_color_manual(values = color_mapping) 
+pollinator_role_genus_division_plot
+
+role_division_genus <- epi_role_genus_division_plot+tree_role_genus_division_plot +  pollinator_role_genus_division_plot+plant_role_genus_division_plot + plot_layout(ncol = 2)
+role_division_genus
+```
+
+## Supplementary Fig.6 
+
+```{r}
+str(zeta_pollination_genus)
+str(zeta_epiphytic_genus)
+table(zeta_epiphytic_genus$order)
+table(zeta_pollination_genus$order)
+
+#combined
+zeta_epiphytic_pollination_genus <- as.data.frame(rbind(zeta_epiphytic_genus,zeta_pollination_genus))
+
+zeta_sp_curve_genus <- ggplot(zeta_epiphytic_pollination_genus,
+       aes(x = order, y = zeta_sp, colour = net_type)) +
+  geom_smooth( method = "loess", se = TRUE, linetype = "solid", linewidth = 1.1)  +
+  scale_x_continuous(breaks = c(1:12)) +
+  scale_y_continuous(limits = c(0.975, 1), expand = c(0, 0)) +
+  labs(x = "",
+       y = "zeta_sp") +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid     = element_blank(),
+    panel.border   = element_rect(fill = NA, colour = "black", linewidth = 0.8),
+    axis.ticks     = element_line(colour = "black", linewidth = 0.8),
+    axis.ticks.length = unit(0.25, "cm"), 
+    axis.text      = element_text(colour = "black", size = 12),
+    legend.position = c(0.2,0.2),
+    legend.key     = element_blank()
+  )+
+  scale_colour_manual(values = c("pollination" = "#762a83", "epiphytic" = "#1b7837"))
+
+zeta_sprw_curve_genus <- ggplot(zeta_epiphytic_pollination_genus,
+       aes(x = order, y = zeta_sp_rw, colour = net_type)) +
+  geom_smooth(method = "loess", se = TRUE, span = 0.8, linewidth = 1.1) +
+  scale_x_continuous(breaks = c(1:12)) +
+  scale_y_continuous(limits = c(0, 0.025), expand = c(0, 0)) +
+  labs(x = "Number of networks in the comparison",
+       y = "zeta_sprw",
+       colour = "Metric") +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid     = element_blank(),
+    panel.border   = element_rect(fill = NA, colour = "black", linewidth = 0.8),
+    axis.ticks     = element_line(colour = "black", linewidth = 0.8),
+    axis.ticks.length = unit(0.25, "cm"),  
+    axis.text      = element_text(colour = "black", size = 12),
+    legend.position = "",
+    legend.key     = element_blank()
+  )+
+  scale_colour_manual(values = c("pollination" = "#762a83", "epiphytic" = "#1b7837"))
+
+zeta_curve_genus <- zeta_sp_curve_genus + zeta_sprw_curve_genus + plot_layout(ncol = 1) 
+
+zeta_curve_genus
+```
+
+## Supplementary Fig.2,9 and Supplementary Table 3
+```{r}
+pollination_neotropic_site_climate <- hummingbird_network_data_filter %>%
+  dplyr::select(DATASET, Latitude, Longitude, bio1, bio4,bio12, bio15)
+dim(pollination_neotropic_site_climate)
+
+hummingbird_data_all <- Sampling_Duration %>%
+  inner_join(
+    hummingbird_sampling_effect,
+    by = "DATASET"
+  )%>%
+  inner_join(
+    pollination_neotropic_site_climate,
+    by = "DATASET")
+
+str(hummingbird_data_all)
+names(hummingbird_data_all)
+
+dat <- hummingbird_data_all %>%
+  mutate(
+    Duration_months = as.numeric(Duration_months),
+    log_duration = log1p(Duration_months)
+  ) %>%
+  filter(
+    is.finite(Duration_months),
+    Duration_months >= 0
+  )
+
+nrow(dat)
+names(dat)
+
+
+# Supplementary Fig.2 
+# Sampling duration vs. Network structure
+
+plot_lm <- function(data, response, y_label) {
+
+  sub <- data %>%
+    filter(
+      is.finite(Duration_months),
+      is.finite(.data[[response]])
+    )
+
+  model <- lm(
+    reformulate("Duration_months", response = response),
+    data = sub
+  )
+
+  s <- summary(model)
+
+  beta <- coef(model)["Duration_months"]
+  p_value <- coef(s)[
+    "Duration_months", "Pr(>|t|)"
+  ]
+  r2 <- s$r.squared
+
+  label <- paste0(
+    "β = ", sprintf("%.3f", beta),
+    "\nR² = ", sprintf("%.3f", r2),
+    "\nP = ", format.pval(p_value, digits = 3)
+  )
+
+  ggplot(
+    sub,
+    aes(x = Duration_months, y = .data[[response]])
+  ) +
+    geom_point(
+      size = 2.5,
+      alpha = 0.75,
+      color = "#435D75"
+    ) +
+    geom_smooth(
+      method = "lm",
+      formula = y ~ x,
+      se = TRUE,
+      color = "#B34A47",
+      fill = "grey75",
+      linewidth = 0.9
+    ) +
+    annotate(
+      "text",
+      x = -Inf,
+      y = Inf,
+      label = label,
+      hjust = -0.1,
+      vjust = 1.3,
+      size = 4
+    ) +
+    labs(
+      x = "Sampling duration (months)",
+      y = y_label
+    ) +
+    theme_classic(base_size = 13) +
+    theme(
+      panel.border = element_rect(
+        color = "black",
+        fill = NA,
+        linewidth = 0.8
+      ),
+      axis.line = element_blank(),
+      panel.grid = element_blank()
+    )
+}
+
+p1 <- plot_lm(dat, "wNODF", "Weighted nestedness (wNODF)")
+p2 <- plot_lm(dat, "modularity", "Modularity")
+p3 <- plot_lm(dat, "H2", "Network specialization (H2')")
+
+p_combined <- cowplot::plot_grid(
+  p1, p2, p3,
+  ncol = 3,
+  labels = c("A", "B", "C"),
+  align = "hv"
+)
+
+print(p_combined)
+
+
+# Supplementary Fig. 9 
+
+# Sampling duration vs. Network size
+
+cor_result1 <- cor.test(
+  dat$Duration_months,
+  dat$network_size,
+  method = "spearman",
+  exact = FALSE
+)
+
+print(cor_result1)
+
+rho1 <- unname(cor_result1$estimate)
+p_value1 <- cor_result1$p.value
+
+cor_label1 <- paste0(
+  "Spearman \u03c1 = ", round(rho1, 3),
+  "\nP = ", format.pval(p_value1, digits = 3)
+)
+
+rho1 <- unname(cor_result1$estimate)
+p_value1 <- cor_result1$p.value
+
+p1 <- ggplot(dat,
+  aes(x = Duration_months, y = network_size)) +
+  geom_point(size = 2.5, alpha = 0.75) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = "black") +
+  annotate( "text", x = -Inf, y = Inf, label = cor_label1,
+    hjust = -0.1, vjust = 1.5, size = 4.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8), axis.line = element_blank()
+  )+
+  labs(x = "Sampling duration (months)", y = "Network size")
+
+print(p1)
+
+#Sampling duration vs. Interaction completeness
+cor_result2 <- cor.test(
+  dat$Duration_months,
+  dat$interaction_completeness_chao,
+  method = "spearman",
+  exact = FALSE,
+  use = "complete.obs"
+)
+
+rho2 <- unname(cor_result2$estimate)
+p_value2 <- cor_result2$p.value
+
+cor_label2 <- paste0(
+  "Spearman \u03c1 = ", round(rho2, 3),
+  "\nP = ", format.pval(p_value2, digits = 3))
+
+p2 <- ggplot(dat,
+  aes(x = Duration_months, y = interaction_completeness_chao)) +
+  geom_point(size = 2.5, alpha = 0.75) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = "black") +
+  annotate( "text", x = -Inf, y = Inf, label = cor_label2,
+    hjust = -0.1, vjust = 1.5, size = 4.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8), axis.line = element_blank()
+  )+
+  labs(x = "Sampling duration (months)", y = "Interaction completeness")
+p2
+
+p_combined <- p1 + p2 +
+  plot_annotation(tag_levels = "A") + plot_layout(ncol = 2)
+
+p_combined
+
+# Table S3 
+# Sampling duration vs. Network structure factor
+lm_wNODF_factor <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = dat)
+lm_modularity_factor <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = dat)
+lm_H2_factor <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = dat)
+
+summary(lm_wNODF_factor)#bio12
+summary(lm_modularity_factor)#bio1,bio12
+summary(lm_H2_factor)#bio12
+
+lm_wNODF_factor_sampling <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15+Duration_months, 
+                  data = dat)
+lm_modularity_factor_sampling <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15+Duration_months, 
+                  data = dat)
+lm_H2_factor_sampling <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15+Duration_months, 
+                  data = dat)
+
+summary(lm_wNODF_factor_sampling)#bio12
+summary(lm_modularity_factor_sampling)#bio1,bio12
+summary(lm_H2_factor_sampling)#bio12
+
+```
+
+## Supplementary Fig.7-8
+```{r}
+# Supplementary Fig. 7
+
+metrics <- c("wNODF", "H2", "modularity")
+
+completeness_vars <- c(
+  "network_size",
+  "completeness_epiphyte",
+  "completeness_host",
+  "interaction_completeness_chao"
+)
+
+completeness_labels <- c(
+  "Network Size",
+  "Epiphyte Completeness",
+  "Host Completeness",
+  "Interaction Completeness (Chao)"
+)
+
+epiphytic_sampling_effect_plots <- list()
+k <- 1
+
+for (i in seq_along(metrics)) {
+  for (j in seq_along(completeness_vars)) {
+    vline_x <- if (completeness_vars[j] == "network_size") {
+      15
+    } else {
+      0.6
+    }
+
+    p <- ggplot(
+      epiphytic_sampling_effect,
+      aes_string(x = completeness_vars[j], y = metrics[i])
+    ) +
+      geom_point(size = 2, alpha = 0.7) +
+      geom_smooth(
+        method = "loess",
+        se = TRUE,
+        color = "#167153",
+        fill = "gray80"
+      ) +
+      geom_vline(
+        xintercept = vline_x,
+        linetype = "dashed",
+        color = "red",
+        linewidth = 0.8
+      ) +
+      labs(
+        x = completeness_labels[j],
+        y = metrics[i]
+      ) +
+      theme_minimal(base_size = 10) +
+      theme(
+        plot.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.border = element_rect(
+          color = "black",
+          fill = NA,
+          linewidth = 0.8
+        ),
+        axis.ticks = element_line(
+          color = "black",
+          linewidth = 0.5
+        ),
+        axis.ticks.length = unit(0.15, "cm"),
+        axis.line = element_line(
+          color = "black",
+          linewidth = 0.5
+        )
+      )
+
+    epiphytic_sampling_effect_plots[[k]] <- p
+    k <- k + 1
+  }
+}
+
+combined_epiphytic_sampling_effect_plots <-
+  wrap_plots(
+    epiphytic_sampling_effect_plots,
+    ncol = 4
+  )
+
+print(combined_epiphytic_sampling_effect_plots)
+
+
+# Supplementary Fig. 8
+
+metrics <- c("wNODF", "H2", "modularity")
+completeness_vars <- c("network_size", "completeness_hummingbird", "completeness_plant", "interaction_completeness_chao")
+completeness_labels <- c("Network Size", "Hummingbird Completeness", "Plant Completeness", "Interaction Completeness (Chao)")
+
+hummingbird_sampling_effect_plots <- list()
+k <- 1
+
+for (i in seq_along(metrics)) {
+  for (j in seq_along(completeness_vars)) {
+    vline_x <- if (completeness_vars[j] == "network_size") 15 else 0.6
+    
+    p <- ggplot(hummingbird_sampling_effect, 
+                aes_string(x = completeness_vars[j], y = metrics[i])) +
+      geom_point(size = 2, alpha = 0.7) +
+      geom_smooth(method = "loess", se = TRUE, color = "#762a83", fill = "gray80") +
+      geom_vline(xintercept = vline_x, linetype = "dashed", color = "red", linewidth = 0.8) +
+      labs(x = completeness_labels[j], y = metrics[i]) +
+      theme_minimal(base_size = 10) +
+      theme(
+        plot.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.ticks = element_line(color = "black", linewidth = 0.5),
+        axis.ticks.length = unit(0.15, "cm"),
+        panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8)
+      )
+    
+    hummingbird_sampling_effect_plots[[k]] <- p
+    k <- k + 1
+  }
+}
+
+combined_hummingbird_sampling_effect_plots <- wrap_plots(hummingbird_sampling_effect_plots, ncol = 4)
+print(combined_hummingbird_sampling_effect_plots)
+
+```
+
+## Supplementary Table 2
+```{r}
+epiphytic_network_metrics_filter <- epiphytic_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+hummingbird_network_metrics_filter <- hummingbird_network_data_filter %>%
+  dplyr::select(
+    DATASET, wNODF, H2, modularity, Type)
+
+#epiphyte-host network
+
+lm_epiphytic_loca_wNODF <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_modularity <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_H2 <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = epiphytic_network_data_filter)
+
+lm_epiphytic_loca_wNODF_size <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_modularity_size <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = epiphytic_network_data_filter)
+lm_epiphytic_loca_H2_size <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = epiphytic_network_data_filter)
+
+summary(lm_epiphytic_loca_wNODF)
+summary(lm_epiphytic_loca_modularity)
+summary(lm_epiphytic_loca_H2)
+
+summary(lm_epiphytic_loca_wNODF_size)
+summary(lm_epiphytic_loca_modularity_size)
+summary(lm_epiphytic_loca_H2_size)
+
+vif(lm_epiphytic_loca_wNODF)  # VIF < 10 
+vif(lm_epiphytic_loca_wNODF_size)  # VIF < 10 
+
+lm.beta(lm_epiphytic_loca_wNODF)#bio4 bio15(+)
+lm.beta(lm_epiphytic_loca_modularity)#bio4 bio15(-)
+lm.beta(lm_epiphytic_loca_H2)#bio4 bio15(-)
+
+lm.beta(lm_epiphytic_loca_wNODF_size)#bio4 bio15(+)
+lm.beta(lm_epiphytic_loca_modularity_size)#bio4 bio15(-)
+lm.beta(lm_epiphytic_loca_H2_size)#bio4 bio15(-)
+
+#plant-hummingbird network
+lm_hummingbird_loca_wNODF <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_modularity <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_H2 <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15, 
+                  data = hummingbird_network_data_filter)
+
+lm_hummingbird_loca_wNODF_size <- lm(wNODF ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_modularity_size <- lm(modularity ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = hummingbird_network_data_filter)
+lm_hummingbird_loca_H2_size <- lm(H2 ~ Latitude + Longitude +
+                    bio1 + bio4 + bio12 + bio15 + network_size, 
+                  data = hummingbird_network_data_filter)
+
+summary(lm_hummingbird_loca_wNODF)#bio12
+summary(lm_hummingbird_loca_modularity)#bio1,bio12
+summary(lm_hummingbird_loca_H2)#bio12
+
+summary(lm_hummingbird_loca_wNODF_size)#bio12
+summary(lm_hummingbird_loca_modularity_size)#bio1,bio12
+summary(lm_hummingbird_loca_H2_size)#bio12
+
+vif(lm_hummingbird_loca_wNODF)  # VIF < 10 
+vif(lm_hummingbird_loca_wNODF_size)  # VIF < 10 
+
+
+lm.beta(lm_hummingbird_loca_wNODF)# bio1(+) bio12(-)
+lm.beta(lm_hummingbird_loca_modularity)#bio1(-) bio12(+)
+lm.beta(lm_hummingbird_loca_H2)#bio1(-) bio12(+)
+
+lm.beta(lm_hummingbird_loca_wNODF_size)# bio1(+) bio12(-)
+lm.beta(lm_hummingbird_loca_modularity_size)#bio1(-) bio12(+)
+lm.beta(lm_hummingbird_loca_H2_size)#bio1(-) bio12(+)
+
+```
+
+
+## Supplementary Table 5 
+```{r}
+network_size_eh <- setNames(
+  epiphytic_network_data_filter$network_size,
+  trimws(epiphytic_network_data_filter$DATASET)
+)
+
+network_size_ph <- setNames(
+  hummingbird_network_data_filter$network_size,
+  trimws(hummingbird_network_data_filter$DATASET)
+)
+
+D_size_eh <- as.matrix(dist(network_size_eh))
+D_size_ph <- as.matrix(dist(network_size_ph))
+
+
+D_list_eh <- list(
+  WN = D_WN_eh,
+  ST = D_ST_eh,
+  RW = D_OS_eh,
+  geo = D_geo_eh,
+  AMT = D_bio1_eh,
+  TS = D_bio4_eh,
+  AP = D_bio12_eh,
+  PS = D_bio15_eh
+)
+
+D_list_ph <- list(
+  WN = D_WN_ph,
+  ST = D_ST_ph,
+  RW = D_OS_ph,
+  geo = D_geo_ph,
+  AMT = D_bio1_ph,
+  TS = D_bio4_ph,
+  AP = D_bio12_ph,
+  PS = D_bio15_ph
+)
+
+prepare_data <- function(D_list, D_size) {
+
+  D_list <- lapply(D_list, function(x) {
+    x <- as.matrix(x)
+    rownames(x) <- trimws(rownames(x))
+    colnames(x) <- trimws(colnames(x))
+    x
+  })
+
+  D_size <- as.matrix(D_size)
+
+  common_ids <- Reduce(
+    intersect,
+    c(
+      lapply(D_list, rownames),
+      list(rownames(D_size))
+    )
+  )
+
+  # Use WN matrix order
+  common_ids <- rownames(D_list$WN)[
+    rownames(D_list$WN) %in% common_ids
+  ]
+
+  if (length(common_ids) < 3) {
+    stop("Insufficient common networks")
+  }
+
+  D_sub <- lapply(D_list, function(x) {
+
+    x <- x[common_ids, common_ids, drop = FALSE]
+
+    if (any(!is.finite(x)) ||
+        !isTRUE(all.equal(
+          unname(x), unname(t(x)),
+          tolerance = 1e-8
+        ))) {
+      stop("Invalid distance matrix")
+    }
+
+    diag(x) <- 0
+    as.dist(x)
+  })
+
+  D_sub$size <- as.dist(
+    D_size[common_ids, common_ids, drop = FALSE]
+  )
+
+  # Z-score standardization
+  Z_sub <- lapply(D_sub, function(d) {
+
+    values <- as.vector(d)
+
+    if (sd(values) == 0 || !is.finite(sd(values))) {
+      stop("Distance matrix has zero or invalid SD")
+    }
+
+    structure(
+      (values - mean(values)) / sd(values),
+      Size = attr(d, "Size"),
+      Labels = attr(d, "Labels"),
+      Diag = FALSE,
+      Upper = FALSE,
+      class = "dist"
+    )
+  })
+
+  cat("Number of networks:", length(common_ids), "\n")
+  cat("Number of network pairs:", choose(length(common_ids), 2), "\n")
+
+  Z_sub
+}
+
+
+Z_eh <- prepare_data(D_list_eh, D_size_eh)
+Z_ph <- prepare_data(D_list_ph, D_size_ph)
+
+
+fit_models <- function(Z_sub) {
+
+  responses <- c("WN", "ST", "RW")
+
+  models <- list()
+
+  for (resp in responses) {
+
+    cat("Fitting:", resp, "\n")
+
+    y <- Z_sub[[resp]]
+
+    geo <- Z_sub$geo
+    AMT <- Z_sub$AMT
+    TS <- Z_sub$TS
+    AP <- Z_sub$AP
+    PS <- Z_sub$PS
+    size <- Z_sub$size
+
+    # Without network size
+    set.seed(123)
+
+    m_base <- ecodist::MRM(
+      y ~ geo + AMT + TS + AP + PS,
+      nperm = 9999
+    )
+
+    # With network size
+    set.seed(123)
+
+    m_size <- ecodist::MRM(
+      y ~ geo + AMT + TS + AP + PS + size,
+      nperm = 9999
+    )
+
+    models[[resp]] <- list(
+      Base = m_base,
+      Size = m_size
+    )
+  }
+
+  models
+}
+
+
+# Fit both interaction systems
+
+models_eh <- fit_models(Z_eh)
+models_ph <- fit_models(Z_ph)
+
+# Extract coefficients and model statistics
+
+get_model_result <- function(model, variable) {
+
+  coefs <- as.data.frame(model$coef)
+
+  beta_col <- if ("coef" %in% names(coefs)) {
+    "coef"
+  } else {
+    names(coefs)[1]
+  }
+
+  p_col <- if ("pval" %in% names(coefs)) {
+    "pval"
+  } else {
+    names(coefs)[2]
+  }
+
+  if (!variable %in% rownames(coefs)) {
+    return("--")
+  }
+
+  beta <- as.numeric(coefs[variable, beta_col])
+  p <- as.numeric(coefs[variable, p_col])
+
+  stars <- if (p < 0.001) {
+    "***"
+  } else if (p < 0.01) {
+    "**"
+  } else if (p < 0.05) {
+    "*"
+  } else {
+    ""
+  }
+
+  paste0(sprintf("%.3f", beta), stars)
+}
+
+
+get_model_R2 <- function(model) {
+
+  r2 <- model$r.squared
+
+  if (is.null(names(r2)) ||
+      !all(c("R2", "pval") %in% names(r2))) {
+    stop("Please inspect model$r.squared structure")
+  }
+
+  list(
+    R2 = sprintf("%.3f", as.numeric(r2["R2"])),
+    P = if (as.numeric(r2["pval"]) < 0.001) {
+      "<0.001"
+    } else {
+      sprintf("%.3f", as.numeric(r2["pval"]))
+    }
+  )
+}
+
+
+make_table <- function(models) {
+
+  responses <- c("WN", "ST", "RW")
+
+  predictors <- c(
+    "geo",
+    "AMT",
+    "TS",
+    "AP",
+    "PS",
+    "size"
+  )
+
+  predictor_labels <- c(
+    "Distance",
+    "\u0394AMT",
+    "\u0394TS",
+    "\u0394AP",
+    "\u0394PS",
+    "Network size",
+    "R\u00B2",
+    "P value"
+  )
+
+  result <- data.frame(
+    Predictor = predictor_labels,
+    stringsAsFactors = FALSE
+  )
+
+  # First: models without network size
+  for (resp in responses) {
+
+    model <- models[[resp]]$Base
+
+    result[[paste0(resp, "_Without_size")]] <- c(
+      vapply(predictors, function(v) {
+        get_model_result(model, v)
+      }, character(1))[1:5],
+      "--",
+      get_model_R2(model)$R2,
+      get_model_R2(model)$P
+    )
+  }
+
+  # Second: models with network size
+  for (resp in responses) {
+
+    model <- models[[resp]]$Size
+
+    result[[paste0(resp, "_With_size")]] <- c(
+      vapply(predictors, function(v) {
+        get_model_result(model, v)
+      }, character(1)),
+      get_model_R2(model)$R2,
+      get_model_R2(model)$P
+    )
+  }
+
+  # Rename columns
+  colnames(result) <- c(
+    "Predictor",
+    "βWN_without_size",
+    "βST_without_size",
+    "βRW_without_size",
+    "βWN_with_size",
+    "βST_with_size",
+    "βRW_with_size"
+  )
+
+  result
+}
+
+
+# Generate two tables
+
+Table_S5_EH <- make_table(models_eh)
+Table_S5_PH <- make_table(models_ph)
+
+
+```
+
+
+## Supplementary Table 6 
+```{r}
+dat_duration <- Sampling_Duration %>%
+  dplyr::mutate(
+    DATASET = trimws(DATASET),
+    Duration_months = as.numeric(Duration_months)
+  ) %>%
+  dplyr::filter(
+    !is.na(DATASET),
+    DATASET != "",
+    is.finite(Duration_months),
+    Duration_months >= 0
+  )
+
+stopifnot(!anyDuplicated(dat_duration$DATASET))
+
+dat_duration <- dat_duration %>%
+  dplyr::mutate(
+    log_duration = log1p(Duration_months)
+  )
+
+D_duration <- as.matrix(
+  stats::dist(dat_duration$log_duration)
+)
+
+rownames(D_duration) <- dat_duration$DATASET
+colnames(D_duration) <- dat_duration$DATASET
+
+D_list_ph <- list(
+  WN = D_WN_ph,
+  ST = D_ST_ph,
+  OS = D_OS_ph,
+  WN.repl = D_WN.repl_ph,
+  OS.repl = D_OS.repl_ph,
+  geo = D_geo_ph,
+  bio1 = D_bio1_ph,
+  bio4 = D_bio4_ph,
+  bio12 = D_bio12_ph,
+  bio15 = D_bio15_ph
+)
+
+D_list_ph <- lapply(D_list_ph, as.matrix)
+
+stopifnot(all(vapply(
+  D_list_ph,
+  function(x) {
+    !is.null(rownames(x)) &&
+      !is.null(colnames(x)) &&
+      identical(rownames(x), colnames(x))
+  },
+  logical(1)
+)))
+
+common_ids <- Reduce(
+  intersect,
+  c(
+    list(dat_duration$DATASET),
+    lapply(D_list_ph, rownames)
+  )
+)
+
+common_ids <- rownames(D_list_ph$WN)[
+  rownames(D_list_ph$WN) %in% common_ids
+]
+
+cat("Number of common networks:", length(common_ids), "\n")
+cat("Number of network pairs:",
+    choose(length(common_ids), 2), "\n")
+
+stopifnot(length(common_ids) >= 3)
+
+D_sub <- lapply(D_list_ph, function(x) {
+  x <- x[common_ids, common_ids, drop = FALSE]
+
+  stopifnot(
+    all(is.finite(x)),
+    isTRUE(all.equal(
+      unname(x),
+      unname(t(x)),
+      tolerance = 1e-8
+    ))
+  )
+
+  stats::as.dist(x)
+})
+
+D_sub$duration <- stats::as.dist(
+  D_duration[common_ids, common_ids, drop = FALSE]
+)
+
+standardize_dist <- function(d) {
+
+  values <- as.vector(d)
+
+  stopifnot(all(is.finite(values)))
+
+  sigma <- sd(values)
+
+  if (!is.finite(sigma) || sigma == 0) {
+    stop("cant standardized")
+  }
+
+  z <- (values - mean(values)) / sigma
+
+  structure(
+    z,
+    Size = attr(d, "Size"),
+    Labels = attr(d, "Labels"),
+    Diag = FALSE,
+    Upper = FALSE,
+    class = "dist"
+  )
+}
+
+Z_sub <- lapply(D_sub, standardize_dist)
+
+sapply(Z_sub, length)
+
+fit_duration_mrm <- function(y) {
+
+  geo <- Z_sub$geo
+  bio1 <- Z_sub$bio1
+  bio4 <- Z_sub$bio4
+  bio12 <- Z_sub$bio12
+  bio15 <- Z_sub$bio15
+  duration <- Z_sub$duration
+
+  m_base <- ecodist::MRM(
+    y ~ geo + bio1 + bio4 + bio12 + bio15,
+    nperm = 9999
+  )
+
+  m_duration <- ecodist::MRM(
+    y ~ geo + bio1 + bio4 + bio12 +
+      bio15 + duration,
+    nperm = 9999
+  )
+
+  list(
+    Base = m_base,
+    Duration = m_duration
+  )
+}
+
+set.seed(123)
+
+response_names <- c(
+  "WN", "ST", "OS", "WN.repl", "OS.repl"
+)
+
+models_duration <- lapply(
+  Z_sub[response_names],
+  fit_duration_mrm
+)
+
+print(models_duration$WN$Base)
+print(models_duration$WN$Duration)
+
+extract_mrm <- function(model, response, model_type) {
+
+  coefs <- as.data.frame(model$coef)
+
+  beta_col <- if ("coef" %in% names(coefs)) {
+    "coef"
+  } else {
+    names(coefs)[1]
+  }
+
+  p_col <- if ("pval" %in% names(coefs)) {
+    "pval"
+  } else {
+    names(coefs)[2]
+  }
+
+  data.frame(
+    Response = response,
+    Model = model_type,
+    Variable = rownames(coefs),
+    Beta = as.numeric(coefs[[beta_col]]),
+    P = as.numeric(coefs[[p_col]]),
+    R2 = as.numeric(model$r.squared["R2"]),
+    Model_P = as.numeric(model$r.squared["pval"]),
+    row.names = NULL
+  )
+}
+
+results_duration_long <- dplyr::bind_rows(
+  lapply(names(models_duration), function(response) {
+
+    dplyr::bind_rows(
+      extract_mrm(
+        models_duration[[response]]$Base,
+        response, "Base"
+      ),
+
+      extract_mrm(
+        models_duration[[response]]$Duration,
+        response, "Duration"
+      )
+    )
+
+  })
+)
+
+results_duration_long <- results_duration_long %>%
+  dplyr::filter(
+    !Variable %in% c("Int", "(Intercept)")
+  ) %>%
+  dplyr::mutate(
+    Variable = dplyr::recode(
+      Variable,
+      "geo" = "Geographic distance",
+      "bio1" = "Difference in AMT",
+      "bio4" = "Difference in TS",
+      "bio12" = "Difference in AP",
+      "bio15" = "Difference in PS",
+      "duration" = "Difference in sampling duration"
+    )
+  )
+
+format_result <- function(beta, p) {
+
+  stars <- ifelse(
+    is.na(p), "",
+    ifelse(
+      p < 0.001, "***",
+      ifelse(
+        p < 0.01, "**",
+        ifelse(p < 0.05, "*", "")
+      )
+    )
+  )
+
+  paste0(sprintf("%.3f", beta), stars)
+}
+
+results_duration_long <- results_duration_long %>%
+  dplyr::mutate(
+    Beta_P = format_result(Beta, P)
+  )
+
+model_summary <- results_duration_long %>%
+  dplyr::distinct(
+    Response, Model, R2, Model_P
+  ) %>%
+  dplyr::group_by(Response) %>%
+  dplyr::mutate(
+    Delta_R2 = R2[Model == "Duration"] -
+      R2[Model == "Base"]
+  ) %>%
+  dplyr::ungroup()
+
+print(model_summary)
+
+table_beta <- results_duration_long %>%
+  dplyr::select(
+    Response, Model, Variable, Beta_P
+  ) %>%
+  dplyr::rename(Result = Beta_P)
+
+table_r2 <- model_summary %>%
+  dplyr::transmute(
+    Response, Model,
+    Variable = "R²",
+    Result = sprintf("%.3f", R2)
+  )
+
+table_model_p <- model_summary %>%
+  dplyr::transmute(
+    Response, Model,
+    Variable = "Model P",
+    Result = ifelse(
+      Model_P < 0.001,
+      "<0.001",
+      sprintf("%.3f", Model_P)
+    )
+  )
+
+table_delta <- model_summary %>%
+  dplyr::filter(Model == "Duration") %>%
+  dplyr::transmute(
+    Response, Model,
+    Variable = "ΔR²",
+    Result = sprintf("%+.3f", Delta_R2)
+  )
+
+table_all <- dplyr::bind_rows(
+  table_beta,
+  table_r2,
+  table_model_p,
+  table_delta
+)
+
+results_duration_wide <- table_all %>%
+  tidyr::pivot_wider(
+    id_cols = Variable,
+    names_from = c(Response, Model),
+    values_from = Result,
+    names_glue = "{Response}_{Model}"
+  )
+
+variable_order <- c(
+  "Geographic distance",
+  "Difference in AMT",
+  "Difference in TS",
+  "Difference in AP",
+  "Difference in PS",
+  "Difference in sampling duration",
+  "R²",
+  "Model P",
+  "ΔR²"
+)
+
+
+column_order <- as.vector(rbind(
+  paste0(response_names, "_Base"),
+  paste0(response_names, "_Duration")
+))
+
+results_duration_wide <- results_duration_wide %>%
+  dplyr::mutate(
+    Variable = factor(
+      Variable,
+      levels = variable_order
+    )
+  ) %>%
+  dplyr::arrange(Variable) %>%
+  dplyr::mutate(
+    Variable = as.character(Variable)
+  ) %>%
+  dplyr::select(
+    Variable,
+    dplyr::all_of(column_order)
+  )
+
+print(results_duration_wide, width = Inf)
+
+
+```
+
