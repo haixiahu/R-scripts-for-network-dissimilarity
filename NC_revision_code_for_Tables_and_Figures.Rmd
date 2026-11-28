@@ -11,34 +11,34 @@ knitr::opts_chunk$set(echo = TRUE)
 
 # load source data
 ```{r}
-load("F:/9-postdoc/NC/world_network_collection/epiphytic_network_data_filter.RData")
-load("F:/9-postdoc/NC/world_network_collection/hummingbird_network_data_filter.RData")
+load("epiphytic_network_data_filter.RData")
+load("hummingbird_network_data_filter.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/role_division_genus_threshold.RData")
+load("role_division_genus_threshold.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/betaDiv_distance_genus.Rdata")
-load("F:/9-postdoc/NC/world_network_collection/distance_genus.RData")
+load("betaDiv_distance_genus.Rdata")
+load("distance_genus.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/betaDiv_epiphytic_matrix_genus.RData")
-load("F:/9-postdoc/NC/world_network_collection/betaDiv_pollination_matrix_genus.RData")
+load("betaDiv_epiphytic_matrix_genus.RData")
+load("betaDiv_pollination_matrix_genus.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/distance_epiphytic_matrix_genus.RData")
-load("F:/9-postdoc/NC/world_network_collection/distance_pollination_matrix_genus.RData")
+load("distance_epiphytic_matrix_genus.RData")
+load("distance_pollination_matrix_genus.RData")
 
-load("F:/9-postdoc/NC/world_network_collection/zeta_pollination_genus.Rdata")
-load("F:/9-postdoc/NC/world_network_collection/zeta_epiphytic_genus.Rdata")
+load("zeta_pollination_genus.Rdata")
+load("zeta_epiphytic_genus.Rdata")
 
-load("F:\\9-postdoc\\NC\\world_network_collection\\betaDiv_genus_level.Rdata")
+load("betaDiv_genus_level.Rdata")
 
-load("F:/9-postdoc/NC/world_network_collection/sampling_completeness.RData")
+load("sampling_completeness.RData")
 
 Sampling_Duration <- read.csv(
-  "F:/9-postdoc/NC/world_network_collection/Sampling_Duration.csv",
+  "Sampling_Duration.csv",
   stringsAsFactors = FALSE
 )
 
-host_DBH_mean <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\host_DBH_mean.csv")
-plant_Corolla_mean <- read.csv("F:\\9-postdoc\\NC\\Nature communications_resubmission\\plant_Corolla_mean.csv")
+host_DBH_mean <- read.csv("host_DBH_mean.csv")
+plant_Corolla_mean <- read.csv("plant_Corolla_mean.csv")
 
 ```
 
